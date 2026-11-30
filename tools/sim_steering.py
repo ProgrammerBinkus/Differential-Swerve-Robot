@@ -70,7 +70,7 @@ def _axis_error_deg(angle_rad: float, target_rad: float) -> float:
     return abs(math.degrees(math.remainder(angle_rad - target_rad, math.pi)))
 
 
-def run_course(config: dict[str, Any], realistic: bool, seed: int) -> list[dict[str, float]]:
+def run_course(config: dict[str, Any], realistic: bool, seed: int, laps: int = 1) -> list[dict[str, float]]:
     clock = _Clock()
     real_monotonic = motor_module.time.monotonic
     motor_module.time.monotonic = clock
@@ -92,7 +92,7 @@ def run_course(config: dict[str, Any], realistic: bool, seed: int) -> list[dict[
         drivetrain.read_sensors()
         drivetrain.hold_current_angles()
         results = []
-        for vx, vy, omega, seconds in COURSE:
+        for lap, (vx, vy, omega, seconds) in enumerate(COURSE * laps):
             steps = int(seconds / DT)
             history: dict[str, list[tuple[float, float]]] = {m.name: [] for m in drivetrain.modules}
             heading_at_1s = None
@@ -112,6 +112,8 @@ def run_course(config: dict[str, Any], realistic: bool, seed: int) -> list[dict[
             drift = None
             if omega == 0.0 and heading_at_1s is not None:
                 drift = abs(math.degrees(plant.chassis_heading_rad - heading_at_1s))   # over 1 s: deg/s
+            if lap < len(COURSE) * (laps - 1):
+                continue                          # earlier laps only warm up what the robot learns
             for name, rows in history.items():
                 results.append({**_score(rows, seconds), "drift_dps": drift})
         return results
@@ -151,10 +153,10 @@ def summarize(results: list[dict[str, float]]) -> dict[str, float]:
     return summary
 
 
-def evaluate(config: dict[str, Any], realistic: bool, seeds: int) -> dict[str, float]:
+def evaluate(config: dict[str, Any], realistic: bool, seeds: int, laps: int = 1) -> dict[str, float]:
     results = []
     for seed in range(1, seeds + 1):
-        results += run_course(config, realistic, seed)
+        results += run_course(config, realistic, seed, laps)
     return summarize(results)
 
 
@@ -170,6 +172,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ideal", action="store_true", help="use the ideal simulator instead of the Real-motor sim")
     parser.add_argument("--config", type=Path, help="start from this config file instead of the robot's settings")
     parser.add_argument("--seeds", type=int, default=5, help="runs with different random start angles and noise")
+    parser.add_argument("--laps", type=int, default=1,
+                        help="drive the course this many times and score only the last (lets twist learning settle)")
     parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="override a tuning value")
     args = parser.parse_args(argv)
 
@@ -187,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     if errors:
         sys.exit("\n".join(errors))
 
-    print(format_summary(evaluate(config, not args.ideal, args.seeds)))
+    print(format_summary(evaluate(config, not args.ideal, args.seeds, args.laps)))
     return 0
 
 

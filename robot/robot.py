@@ -5,6 +5,7 @@ from __future__ import annotations
 import collections
 import csv
 import enum
+import json
 import logging
 import math
 import queue
@@ -293,6 +294,9 @@ class Robot:
                     log.warning("Motor check stopped: the robot was disabled")
                 self._mode = Mode.DISABLED
                 self._save_trace()
+                if self.config["tuning"]["twist_learn_rate"] > 0.0:
+                    log.info("Learned wheel twist (to keep it, set steer_twist in robot_config.json): %s",
+                             json.dumps(self._drivetrain.twist_summary()))
                 self._brake_until = now + self.config["tuning"]["disable_brake_s"]
                 self._drivetrain.brake()
         elif self._mode is Mode.DISABLED:

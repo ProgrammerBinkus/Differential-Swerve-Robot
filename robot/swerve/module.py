@@ -67,6 +67,10 @@ class DiffSwerveModule:
         self.rejected_reads = 0
         self.dropouts = 0       # times the readings stopped (each ended once a good one came back)
         self.steer_scale = (1.0, 1.0)   # (positive, negative) steering strength: config steer_scale
+        # Twist feedforward: steering push per unit of drive that cancels this wheel's two motors pushing
+        # unequally, [rolling forward, rolling backward]. Starts from config steer_twist; learned while driving.
+        self.twist = [0.0, 0.0]
+        self._period_s = period_s
 
         self.raw: Optional[int] = None
         self.fault = False
@@ -96,6 +100,9 @@ class DiffSwerveModule:
 
     def apply_tuning(self, tuning: dict[str, float]) -> None:
         self._pid.setPID(tuning["steer_kp"], tuning["steer_ki"], tuning["steer_kd"])
+        self._kp = tuning["steer_kp"]
+        self._kp_rolling = tuning["steer_kp_rolling"]
+        self._twist_rate = tuning["twist_learn_rate"]
         izone = tuning["steer_izone_deg"]
         self._pid.setIZone(math.radians(izone) if izone > 0.0 else math.inf)
         self._steer_limit = tuning["steer_limit"]
@@ -168,7 +175,7 @@ class DiffSwerveModule:
             desired.speed *= max(0.0, math.cos(_wrap(desired.angle.radians() - current.radians())))
             self._target_rad = desired.angle.radians()
             drive = desired.speed / max_speed_mps
-        steer = self._steer_toward(self._target_rad)
+        steer = self._steer_toward(self._target_rad, drive)
         return drive - self._coupling * steer, steer
 
     def plan_home(self) -> tuple[float, float]:
@@ -188,8 +195,24 @@ class DiffSwerveModule:
             return False
         return abs(_wrap(self._target_rad - self.angle_rad)) <= tolerance_rad
 
-    def _steer_toward(self, target_rad: float) -> float:
-        steer = clamp(self._pid.calculate(self.angle_rad, target_rad), self._steer_limit)
+    # Speed scheduling: kP reaches kP x steer_kp_rolling at this drive fraction (blended in from standing still).
+    ROLLING_DRIVE = 0.5
+    # Twist learning only runs while the wheel really rolls and is near its target, where the PID's output is
+    # the steady push holding it there, not a turn in progress.
+    LEARN_MIN_DRIVE = 0.1
+    LEARN_MAX_ERROR_RAD = math.radians(10.0)
+
+    def _steer_toward(self, target_rad: float, drive: float = 0.0) -> float:
+        rolling = min(1.0, abs(drive) / self.ROLLING_DRIVE)
+        self._pid.setP(self._kp * (1.0 + (self._kp_rolling - 1.0) * rolling))
+        feedback = self._pid.calculate(self.angle_rad, target_rad)
+        side = 0 if drive >= 0.0 else 1
+        if (self._twist_rate > 0.0 and abs(drive) >= self.LEARN_MIN_DRIVE
+                and abs(_wrap(target_rad - self.angle_rad)) <= self.LEARN_MAX_ERROR_RAD):
+            # Whatever steady push the PID still has to add, move into the feedforward, a little each loop.
+            learned = self.twist[side] + self._twist_rate * self._period_s * feedback / drive
+            self.twist[side] = clamp(learned, 1.0)
+        steer = clamp(feedback + self.twist[side] * drive, self._steer_limit)
         return steer * (self.steer_scale[0] if steer > 0.0 else self.steer_scale[1])
 
     # ---------------------------------------------------------------- output
@@ -259,4 +282,5 @@ class DiffSwerveModule:
             "fault": self.fault,
             "stale": self.stale,          # no fresh encoder reading this loop: the wheel is holding still
             "dropouts": self.dropouts,
+            "twist": [round(self.twist[0], 4), round(self.twist[1], 4)],
         }

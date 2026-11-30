@@ -75,6 +75,12 @@ TUNING_FIELDS = (
     TuningField("steer_izone_deg", "Steer kI zone", 0.0, 90.0, 10.0, "°", 0.5,
                 "kI only builds up while the wheel is this close to its target, so it can be stronger without "
                 "overshooting on big turns. 0: always."),
+    TuningField("steer_kp_rolling", "Steer kP while rolling", 0.2, 3.0, 1.0, "×", 0.05,
+                "kP is multiplied by this while the wheel rolls at half speed or more (blended in from standing "
+                "still). A rolling wheel's motors are past their dead zone, so it may need less push. 1: off."),
+    TuningField("twist_learn_rate", "Twist learning rate", 0.0, 2.0, 0.0, "/s", 0.05,
+                "While driving, each wheel learns the steady steering push that cancels its two motors pushing "
+                "unequally (its twist), and applies it up front. Learned values show in the log on disable. 0: off."),
     TuningField("steer_limit", "Steer output limit", 0.05, 1.0, 0.5, "", 0.01,
                 "Largest steer command. Also caps steering speed so encoder wraps are never missed."),
     TuningField("steer_coupling", "Steer-to-drive coupling", -0.5, 0.5, 0.0, "", 0.005,
@@ -209,6 +215,10 @@ _DEFAULT_CONFIG: dict[str, Any] = {
     # {"BR": {"pos": 0.4, "neg": 1.0}}. The steering command (PID output) is multiplied by it.
     # Set by tools/steer_speed.py; edited in robot_config.json. A wheel left out steers at 1.0.
     "steer_scale": {},
+    # Per-wheel twist feedforward: steering push per unit of drive that cancels the wheel's two motors pushing
+    # unequally, one value for rolling forward and one for backward: {"FL": {"fwd": 0.12, "rev": -0.05}}.
+    # Starting values for twist learning (tuning twist_learn_rate); the robot logs what it learned on disable.
+    "steer_twist": {},
     # Distance from the robot's center to each wheel's center along x and along y (110 mm, from the CAD).
     # It sets how fast the wheels must run for a given turn rate.
     "geometry": {"module_offset_m": 0.11},
@@ -462,6 +472,29 @@ def _validate_steer_scale(config: dict[str, Any], errors: list[str]) -> None:
                 errors.append(f"steer_scale.{name}.{key} must be a number from 0.05 to 1")
 
 
+def _validate_steer_twist(config: dict[str, Any], errors: list[str]) -> None:
+    twists = config.get("steer_twist", {})
+    if not isinstance(twists, dict):
+        errors.append("steer_twist must be an object")
+        return
+    for name, entry in twists.items():
+        if name not in MODULE_NAMES:
+            errors.append(f"steer_twist: unknown module {name}")
+            continue
+        if not isinstance(entry, dict) or set(entry) - {"fwd", "rev"}:
+            errors.append(f"steer_twist.{name} may only hold 'fwd' and 'rev'")
+            continue
+        for key, value in entry.items():
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not -1.0 <= value <= 1.0:
+                errors.append(f"steer_twist.{name}.{key} must be a number from -1 to 1")
+
+
+def steer_twist(config: dict[str, Any], module: str) -> tuple[float, float]:
+    """(rolling forward, rolling backward) twist feedforward for one wheel; 0 where not set."""
+    entry = config.get("steer_twist", {}).get(module, {})
+    return float(entry.get("fwd", 0.0)), float(entry.get("rev", 0.0))
+
+
 def steer_scale(config: dict[str, Any], module: str) -> tuple[float, float]:
     """(positive, negative) steering scale for one wheel; 1.0 where not set."""
     entry = config.get("steer_scale", {}).get(module, {})
@@ -504,6 +537,7 @@ def validate_config(config: dict[str, Any]) -> list[str]:
             _check_range(errors, field.label, tuning.get(field.key), field.minimum, field.maximum)
         _validate_motor_bands(config, errors)
         _validate_steer_scale(config, errors)
+        _validate_steer_twist(config, errors)
         for direction in ("forward", "reverse"):
             start, top = tuning.get(f"{direction}_start"), tuning.get(f"{direction}_max")
             if isinstance(start, (int, float)) and isinstance(top, (int, float)) and start >= top:

@@ -8,7 +8,7 @@ from typing import Any, Optional
 from wpimath.geometry import Rotation2d, Translation2d
 from wpimath.kinematics import ChassisSpeeds, SwerveDrive4Kinematics
 
-from common.config import MODULE_NAMES, steer_scale
+from common.config import MODULE_NAMES, steer_scale, steer_twist
 from robot.hardware import Hardware
 from robot.swerve.mixing import steer_first_scale
 from robot.swerve.module import DiffSwerveModule
@@ -53,11 +53,17 @@ class Drivetrain:
             )
         drivetrain = cls(modules, config)
         drivetrain.apply_steer_scale(config)
+        for module in drivetrain.modules:   # only here: a tuning change must not wipe what was learned
+            module.twist = list(steer_twist(config, module.name))
         return drivetrain
 
     def apply_steer_scale(self, config: dict[str, Any]) -> None:
         for module in self.modules:
             module.steer_scale = steer_scale(config, module.name)
+
+    def twist_summary(self) -> dict[str, dict[str, float]]:
+        """Each wheel's twist feedforward, as config steer_twist spells it."""
+        return {m.name: {"fwd": round(m.twist[0], 3), "rev": round(m.twist[1], 3)} for m in self.modules}
 
     def apply_tuning(self, tuning: dict[str, float]) -> None:
         self.max_speed_mps = tuning["max_speed_mps"]

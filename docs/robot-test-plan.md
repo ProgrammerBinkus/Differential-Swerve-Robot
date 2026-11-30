@@ -73,6 +73,22 @@ when, and it can compare the traces with the sim.
    reverse, the AT8236's strong direction, and turns 180° instead of rolling the other way. Needs both
    of a wheel's motors inverted alike (FR and BR are; FL and BL aren't yet).
 
+## Step 4: Steering gain while rolling, and twist learning (wheels in the air, then the floor)
+
+Both are off by default. On the Real-motor sim (3 laps of the course, 5 seeds, on top of the starting
+values) the pair below cut settle time from 0.94 s to 0.78 s, average error from 2.3° to 1.7°, the worst
+error from 17° to 9° and unsettled moves from 4% to 1%, with slightly more wobble (3.8° to 4.3°). The
+effect is modest and varied between runs, so treat these as values to try, not a sure win.
+
+1. **Steer kP while rolling 1.5.** kP grows to 1.5 × while a wheel rolls at half speed or more. The sim
+   preferred *more* push while rolling, not less (0.5 was worst). If wheels shake while driving, lower it.
+2. **Twist learning rate 2.** While driving straight-ish, each wheel learns the steady steering push that
+   cancels its two motors pushing unequally, separately for rolling forward and backward, and applies it
+   up front. Drive around for a minute, then disable: the Pi's log prints the learned values as
+   `Learned wheel twist (...): {"FL": {"fwd": ..., "rev": ...}, ...}`. To keep them across restarts, copy
+   that into `steer_twist` in the Pi's `robot_config.json` (Claude can do it). Values near the ±1 limit
+   mean something is wrong with that wheel (wiring, a seized module), not a twist to keep.
+
 ## Going back
 
 Set any value back to what you wrote down (the off values are 0, except kP, kD and the limit). Nothing
