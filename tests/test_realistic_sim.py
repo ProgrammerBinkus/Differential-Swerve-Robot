@@ -130,3 +130,27 @@ def test_main_seeds_the_realistic_config_once(tmp_path, monkeypatch):
     path.write_text(json.dumps({"tuning": {"steer_kp": 2.0}}))
     entry.main(["--sim", "--realistic", "--config", str(path)])
     assert json.loads(path.read_text()) == {"tuning": {"steer_kp": 2.0}}   # never overwritten
+
+
+def test_integral_zone_reaches_the_pid():
+    config = default_config()
+    config["tuning"].update({"steer_ki": 5.0, "steer_izone_deg": 10.0})
+    drivetrain = Drivetrain.from_config(open_hardware(config, simulate=True), config)
+    pid = drivetrain.modules[0]._pid
+    assert pid.getI() == 5.0
+    assert pid.getIZone() == pytest.approx(math.radians(10.0))
+    config["tuning"]["steer_izone_deg"] = 0.0
+    drivetrain.apply_tuning(config["tuning"])
+    assert math.isinf(pid.getIZone())   # 0 means no zone: kI always builds up
+
+
+def test_sim_steering_scores_a_tuning_change(monkeypatch):
+    """The scoring tool runs, and the tuning found with it beats the robot's old tuning."""
+    import tools.sim_steering as tool
+    monkeypatch.setattr(tool, "COURSE", tool.COURSE[:3])
+    old = tool.evaluate(robot_like_config(), realistic=True, seeds=1)
+    config = robot_like_config()
+    config["tuning"].update({"steer_kp": 4.0, "steer_ki": 5.0, "steer_kd": 0.25, "steer_limit": 0.5,
+                             "steer_izone_deg": 10.0})
+    new = tool.evaluate(config, realistic=True, seeds=1)
+    assert new["error_deg"] < old["error_deg"]

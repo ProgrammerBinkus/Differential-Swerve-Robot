@@ -96,6 +96,8 @@ class DiffSwerveModule:
 
     def apply_tuning(self, tuning: dict[str, float]) -> None:
         self._pid.setPID(tuning["steer_kp"], tuning["steer_ki"], tuning["steer_kd"])
+        izone = tuning["steer_izone_deg"]
+        self._pid.setIZone(math.radians(izone) if izone > 0.0 else math.inf)
         self._steer_limit = tuning["steer_limit"]
         self._coupling = tuning["steer_coupling"]
         self._hold_threshold = tuning["hold_threshold"]

@@ -68,10 +68,13 @@ class TuningField:
 TUNING_FIELDS = (
     TuningField("steer_kp", "Steer kP", 0.0, 5.0, 0.8, "/rad", 0.01,
                 "Steer output per radian of angle error. Tune this first."),
-    TuningField("steer_ki", "Steer kI", 0.0, 2.0, 0.0, "/rad·s", 0.01,
-                "Leave at 0 unless wheels settle short of their target."),
+    TuningField("steer_ki", "Steer kI", 0.0, 10.0, 0.0, "/rad·s", 0.01,
+                "Pulls wheels the last few degrees onto target. Above ~1, set a kI zone too, or it overshoots."),
     TuningField("steer_kd", "Steer kD", 0.0, 0.5, 0.0, "s/rad", 0.001,
                 "Damps overshoot. Add a little after kP is set."),
+    TuningField("steer_izone_deg", "Steer kI zone", 0.0, 90.0, 0.0, "°", 0.5,
+                "kI only builds up while the wheel is this close to its target, so it can be stronger without "
+                "overshooting on big turns. 0: always."),
     TuningField("steer_limit", "Steer output limit", 0.05, 1.0, 0.5, "", 0.01,
                 "Largest steer command. Also caps steering speed so encoder wraps are never missed."),
     TuningField("steer_coupling", "Steer-to-drive coupling", -0.5, 0.5, 0.0, "", 0.005,
