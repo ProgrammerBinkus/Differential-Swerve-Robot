@@ -166,10 +166,25 @@ def test_wheels_hold_their_angle_when_stick_released(rig):
 def test_encoder_failure_stops_module(rig):
     hardware, drivetrain = rig
     hardware.encoders["E2"].fail = True  # FL's encoder
-    run(rig, 0.2, lambda d: d.drive(0.5, 0.0, 0.0))
+    run(rig, 1.2, lambda d: d.drive(0.5, 0.0, 0.0))
     fl = drivetrain.modules[0]
     assert fl.fault
     assert (fl.drive, fl.steer) == (0.0, 0.0)
+
+
+def test_short_encoder_dropout_holds_the_wheel_then_resumes(rig):
+    """A bus locked by motor noise for ~0.6 s: the wheel holds still, is not disabled, then carries on."""
+    hardware, drivetrain = rig
+    run(rig, 0.5, lambda d: d.drive(0.5, 0.0, 0.0))
+    fl = drivetrain.modules[0]
+    hardware.encoders["E2"].fail = True
+    run(rig, 0.6, lambda d: d.drive(0.5, 0.0, 0.0))
+    assert not fl.fault
+    assert (fl.drive, fl.steer) == (0.0, 0.0)     # holding still, not steering on a stale angle
+    hardware.encoders["E2"].fail = False
+    run(rig, 0.5, lambda d: d.drive(0.5, 0.0, 0.0))
+    assert not fl.fault and not fl.stale
+    assert fl.drive != 0.0                        # driving again
 
 
 def test_rezero_skips_a_faulted_module(rig):
@@ -184,6 +199,8 @@ def test_home_never_reports_done_with_no_working_encoders(rig):
     for encoder in hardware.encoders.values():
         encoder.fail = True
     run(rig, 0.1, lambda d: None)
+    assert drivetrain.home() is False     # no fresh readings: never "done" on stale angles
+    run(rig, 1.1, lambda d: None)
     assert not drivetrain.any_ready
     assert drivetrain.home() is False
 
@@ -273,3 +290,13 @@ def test_one_way_drive_rolls_every_wheel_backward_and_still_moves_forward():
 def test_one_way_drive_off_is_the_normal_behaviour(rig):
     run(rig, 2.0, lambda d: d.drive(0.5, 0.0, 0.0))
     assert all(m.drive > 0.0 for m in rig[1].modules)
+
+
+def test_steer_scale_weakens_one_direction_of_one_wheel(rig):
+    hardware, drivetrain = rig
+    br = drivetrain.modules[3]
+    br.steer_scale = (0.5, 1.0)
+    br._target_rad = None
+    full = br._steer_toward(br.angle_rad + 1.0)      # large positive error: saturated positive steer
+    assert full == pytest.approx(0.5 * br._steer_limit)
+    assert br._steer_toward(br.angle_rad - 1.0) == pytest.approx(-br._steer_limit)

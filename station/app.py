@@ -23,6 +23,8 @@ from station.simulator import START_FAILED, LocalSimulator
 from station.titlebar import CaptionButton, CaptionButtons, NativeFrame, TopEdgeGrip, bind_drag
 from station.views.drive_tab import DriveTab, DriveTabActions
 from station.views.mapping_tab import MappingTab
+from station.views.motors_tab import MotorsTab
+from station.views.steering_tab import SteeringTab
 from station.views.tuning_tab import TuningTab
 from station.widgets import Segmented, StatusLight, TabBar, TitleBlock
 from station.windows import resource_path
@@ -182,7 +184,11 @@ class StationApp:
         ))
         self.mapping_tab = MappingTab(pages, apply=lambda update: self._send_config(update, "mapping"))
         self.tuning_tab = TuningTab(pages, apply=lambda update: self._send_config(update, "tuning"))
-        self._pages = {"drive": self.drive_tab, "mapping": self.mapping_tab, "tuning": self.tuning_tab}
+        self.steering_tab = SteeringTab(pages)
+        self.motors_tab = MotorsTab(pages, toggle_enable=self._toggle_enable)
+        self._page = "drive"
+        self._pages = {"drive": self.drive_tab, "steering": self.steering_tab, "motors": self.motors_tab,
+                       "mapping": self.mapping_tab, "tuning": self.tuning_tab}
         for key, page in self._pages.items():
             page.grid(row=0, column=0, sticky="nsew")
             self._tabs.add(key, key)
@@ -248,9 +254,13 @@ class StationApp:
         if self._enabled and not self.link.telemetry_alive:
             self._disable("Lost contact with the robot")
 
+        # On the Motors page the ticked motors run by hand at their duties and the sticks are ignored.
+        test_duty = self.motors_tab.duties() if self._page == "motors" else {}
+        if test_duty:
+            vx = vy = omega = 0.0
         self.link.set_command(DriveCommand(
             enabled=self._enabled, vx=vx, vy=vy, omega=omega,
-            zero_presses=self._zero_presses, home_presses=self._home_presses,
+            zero_presses=self._zero_presses, home_presses=self._home_presses, test_duty=test_duty,
         ))
         if self._enabled and self.link.telemetry_alive and self._telemetry \
                 and self._telemetry.get("mode") == "disabled" \
@@ -267,6 +277,8 @@ class StationApp:
         kind = msg["type"]
         if kind == MsgType.TELEMETRY:
             self._telemetry = msg
+            self.steering_tab.add_telemetry(msg)
+            self.motors_tab.add_telemetry(msg)
             if self.drive_tab.show_telemetry.get() and \
                     time.monotonic() - self._last_telemetry_print > self.TELEMETRY_PRINT_S:
                 self._last_telemetry_print = time.monotonic()
@@ -283,6 +295,7 @@ class StationApp:
             self._robot_config = config
             self.mapping_tab.load(self._robot_config)
             self.tuning_tab.load(self._robot_config)
+            self.motors_tab.load(self._robot_config)
             self.terminal.write("robot", "Sent its configuration")
         elif kind == MsgType.RESULT:
             ok, text, errors = bool(msg.get("ok")), str(msg.get("message", "")), list(msg.get("errors", []))
@@ -331,9 +344,12 @@ class StationApp:
         else:
             self._enabled = True
             self._enabled_at = time.monotonic()
+            self.motors_tab.set_enabled(True)
             self.terminal.write("station", "Enabled")
 
     def _disable(self, reason: str) -> None:
+        self.motors_tab.stop_all()        # every manual motor off and unticked, whatever disabled us
+        self.motors_tab.set_enabled(False)
         if self._enabled:
             self._enabled = False
             self.terminal.write("station", f"Disabled: {reason}", "WARNING")
@@ -360,6 +376,9 @@ class StationApp:
         return self.link.send_control({"type": MsgType.SET_CONFIG, "tag": tag, "config": update})
 
     def _show_page(self, key: str) -> None:
+        if getattr(self, "_page", None) == "motors" and key != "motors":
+            self.motors_tab.stop_all()   # manual motors never keep running off-screen
+        self._page = key
         self._pages[key].tkraise()
         self._tabs.select(key)
 

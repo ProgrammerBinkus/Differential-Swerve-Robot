@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
-from common.config import ENCODER_IDS, HBRIDGE_CHANNELS, HBRIDGE_IDS, MOTOR_IDS, motor_band, motor_channel
+from common.config import ENCODER_IDS, HBRIDGE_CHANNELS, HBRIDGE_IDS, MOTOR_IDS, motor_band, motor_channel, motor_ramp
 from robot.hardware.background import BackgroundEncoder
 from robot.hardware.encoder import MT6701, AngleSensor, SimEncoder
 from robot.hardware.errors import HardwareError
@@ -68,8 +68,8 @@ class Hardware:
 
     def apply_tuning(self, config: dict[str, Any]) -> None:
         """Hand each motor channel its shaping: its power bands (its own or the shared ones) and the soft start."""
-        ramp = config["tuning"]["motor_ramp"]
         for motor_id in MOTOR_IDS:
+            ramp = motor_ramp(config, motor_id)
             output = self.outputs[".".join(motor_channel(config, motor_id))]
             output.configure(motor_band(config, motor_id, "forward"), motor_band(config, motor_id, "reverse"),
                              ramp if ramp > 0 else None)

@@ -8,7 +8,7 @@ from typing import Any, Optional
 from wpimath.geometry import Rotation2d, Translation2d
 from wpimath.kinematics import ChassisSpeeds, SwerveDrive4Kinematics
 
-from common.config import MODULE_NAMES
+from common.config import MODULE_NAMES, steer_scale
 from robot.hardware import Hardware
 from robot.swerve.mixing import steer_first_scale
 from robot.swerve.module import DiffSwerveModule
@@ -51,7 +51,13 @@ class Drivetrain:
                 config["tuning"],
                 period_s,
             )
-        return cls(modules, config)
+        drivetrain = cls(modules, config)
+        drivetrain.apply_steer_scale(config)
+        return drivetrain
+
+    def apply_steer_scale(self, config: dict[str, Any]) -> None:
+        for module in self.modules:
+            module.steer_scale = steer_scale(config, module.name)
 
     def apply_tuning(self, tuning: dict[str, float]) -> None:
         self.max_speed_mps = tuning["max_speed_mps"]
@@ -94,7 +100,7 @@ class Drivetrain:
         robot with dead encoders as parked.
         """
         self._output([module.plan_home() for module in self.modules])
-        ready = [module for module in self.modules if module.ready]
+        ready = [module for module in self.modules if module.ready and not module.stale]
         return bool(ready) and all(module.at_target(self._home_tolerance_rad) for module in ready)
 
     def _output(self, plans: list[tuple[float, float]]) -> None:
@@ -124,7 +130,7 @@ class Drivetrain:
 
         A faulted module is skipped: its last reading is stale.
         """
-        return {module.name: module.rezero() for module in self.modules if module.ready}
+        return {module.name: module.rezero() for module in self.modules if module.ready and not module.stale}
 
     def telemetry(self) -> dict[str, dict[str, Any]]:
         return {module.name: module.telemetry() for module in self.modules}

@@ -196,7 +196,7 @@ class Imu:
     keep failing). Only ``"ok"`` gives a heading.
     """
 
-    MAX_CONSECUTIVE_READ_ERRORS = 10
+    MAX_CONSECUTIVE_READ_ERRORS = 200  # 1 s at 200 Hz: rides through bus lock-ups from motor noise
 
     def __init__(self, source: Optional[GyroSource], invert_yaw: bool = False,
                  tracker: Optional[HeadingTracker] = None) -> None:

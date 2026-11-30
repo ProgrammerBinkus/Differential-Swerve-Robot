@@ -183,6 +183,10 @@ _DEFAULT_CONFIG: dict[str, Any] = {
     # H-bridges make each motor's working range different: {"M1": {"forward": [start, max],
     # "reverse": [start, max]}}. Either direction may be left out. Edited in robot_config.json.
     "motor_bands": {},
+    # Per-wheel steering strength, each direction separately, so every wheel steers at the same speed:
+    # {"BR": {"pos": 0.4, "neg": 1.0}}. The steering command (PID output) is multiplied by it.
+    # Set by tools/steer_speed.py; edited in robot_config.json. A wheel left out steers at 1.0.
+    "steer_scale": {},
     # Distance from the robot's center to each wheel's center along x and along y (110 mm, from the CAD).
     # It sets how fast the wheels must run for a given turn rate.
     "geometry": {"module_offset_m": 0.11},
@@ -402,15 +406,44 @@ def _validate_motor_bands(config: dict[str, Any], errors: list[str]) -> None:
         if motor_id not in MOTOR_IDS:
             errors.append(f"motor_bands: unknown motor {motor_id}")
             continue
-        if not isinstance(entry, dict) or set(entry) - {"forward", "reverse"}:
-            errors.append(f"motor_bands.{motor_id} may only hold 'forward' and 'reverse'")
+        if not isinstance(entry, dict) or set(entry) - {"forward", "reverse", "ramp"}:
+            errors.append(f"motor_bands.{motor_id} may only hold 'forward', 'reverse' and 'ramp'")
             continue
+        if "ramp" in entry:
+            ramp = entry["ramp"]
+            if not isinstance(ramp, (int, float)) or isinstance(ramp, bool) or not 0.0 <= ramp <= 50.0:
+                errors.append(f"motor_bands.{motor_id}.ramp must be a number from 0 to 50 (per second)")
         for direction, band in entry.items():
+            if direction == "ramp":
+                continue
             ok = (isinstance(band, (list, tuple)) and len(band) == 2
                   and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in band)
                   and 0.0 <= band[0] < band[1] <= 1.0)
             if not ok:
                 errors.append(f"motor_bands.{motor_id}.{direction} must be [start, max] with 0 <= start < max <= 1")
+
+
+def _validate_steer_scale(config: dict[str, Any], errors: list[str]) -> None:
+    scales = config.get("steer_scale", {})
+    if not isinstance(scales, dict):
+        errors.append("steer_scale must be an object")
+        return
+    for name, entry in scales.items():
+        if name not in MODULE_NAMES:
+            errors.append(f"steer_scale: unknown module {name}")
+            continue
+        if not isinstance(entry, dict) or set(entry) - {"pos", "neg"}:
+            errors.append(f"steer_scale.{name} may only hold 'pos' and 'neg'")
+            continue
+        for key, value in entry.items():
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0.05 <= value <= 1.0:
+                errors.append(f"steer_scale.{name}.{key} must be a number from 0.05 to 1")
+
+
+def steer_scale(config: dict[str, Any], module: str) -> tuple[float, float]:
+    """(positive, negative) steering scale for one wheel; 1.0 where not set."""
+    entry = config.get("steer_scale", {}).get(module, {})
+    return float(entry.get("pos", 1.0)), float(entry.get("neg", 1.0))
 
 
 def motor_band(config: dict[str, Any], motor_id: str, direction: str) -> tuple[float, float]:
@@ -420,6 +453,16 @@ def motor_band(config: dict[str, Any], motor_id: str, direction: str) -> tuple[f
         return float(own[0]), float(own[1])
     tuning = config["tuning"]
     return tuning[f"{direction}_start"], tuning[f"{direction}_max"]
+
+
+def motor_ramp(config: dict[str, Any], motor_id: str) -> float:
+    """How fast one motor's power may rise, per second: its own soft start if set, else the shared one.
+
+    A gentler start on a motor that throws a lot of electrical noise (M6 and M8 on this robot)
+    keeps its current surges, and so the noise that locks the encoder buses, smaller.
+    """
+    own = config.get("motor_bands", {}).get(motor_id, {}).get("ramp")
+    return float(own) if own is not None else float(config["tuning"]["motor_ramp"])
 
 
 def validate_config(config: dict[str, Any]) -> list[str]:
@@ -438,6 +481,7 @@ def validate_config(config: dict[str, Any]) -> list[str]:
         for field in TUNING_FIELDS:
             _check_range(errors, field.label, tuning.get(field.key), field.minimum, field.maximum)
         _validate_motor_bands(config, errors)
+        _validate_steer_scale(config, errors)
         for direction in ("forward", "reverse"):
             start, top = tuning.get(f"{direction}_start"), tuning.get(f"{direction}_max")
             if isinstance(start, (int, float)) and isinstance(top, (int, float)) and start >= top:

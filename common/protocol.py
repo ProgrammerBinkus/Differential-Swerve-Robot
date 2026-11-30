@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import math
 import socket
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
 UDP_PORT = 5800
@@ -26,7 +26,7 @@ TCP_PORT = 5801
 
 # Bump when messages or the config change in a way the other side must know about.
 # The robot sends it with its config; the station warns when it differs (update both to the same version).
-PROTOCOL_VERSION = 6
+PROTOCOL_VERSION = 7
 
 COMMAND_RATE_HZ = 50
 TELEMETRY_RATE_HZ = 20
@@ -102,6 +102,18 @@ def _whole(value: Any) -> int:
     return value
 
 
+def _duties(value: Any) -> dict[str, float]:
+    """Manual duties: {motor name: duty}. Names are short strings; the robot checks they are real motors."""
+    if not isinstance(value, dict) or len(value) > 16:
+        raise TypeError(f"expected motor duties, got {value!r}")
+    duties = {}
+    for name, duty in value.items():
+        if not isinstance(name, str) or len(name) > 8 or isinstance(duty, bool):
+            raise TypeError(f"bad motor duty {name!r}: {duty!r}")
+        duties[name] = _unit(duty)
+    return duties
+
+
 def _unit(value: Any) -> float:
     """Convert to a float in [-1, 1]; non-finite values become 0."""
     number = float(value)
@@ -129,6 +141,10 @@ class DriveCommand:
     omega: float = 0.0
     zero_presses: int = 0   # "Swerve Set Zero" (controller "-" / View button)
     home_presses: int = 0   # "Return to Zero" (controller "+" / Menu button)
+    # Manual motor control (the station's Motors tab): while enabled, each motor named here ("M1".."M8")
+    # runs at its raw duty (-1 to 1: no power band, no soft start) and every other motor is off. The
+    # sticks are ignored. Empty = normal driving.
+    test_duty: dict[str, float] = field(default_factory=dict)
 
     def to_message(self) -> dict[str, Any]:
         return {"type": MsgType.COMMAND, **asdict(self)}
@@ -147,6 +163,7 @@ class DriveCommand:
                 omega=_unit(msg["omega"]),
                 zero_presses=_whole(msg["zero_presses"]),
                 home_presses=_whole(msg["home_presses"]),
+                test_duty=_duties(msg.get("test_duty", {})),
             )
         except (KeyError, TypeError, ValueError, OverflowError):
             return None

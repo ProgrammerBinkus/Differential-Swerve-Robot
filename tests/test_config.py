@@ -109,3 +109,27 @@ def test_bad_motor_bands_are_rejected():
         config = default_config()
         config["motor_bands"] = bands
         assert any("motor_bands" in e for e in validate_config(config)), bands
+
+
+def test_motor_ramp_per_motor_falls_back_to_the_shared_soft_start():
+    from common.config import default_config, motor_band, motor_ramp, validate_config
+    config = default_config()
+    config["motor_bands"] = {"M6": {"ramp": 2.0}, "M8": {"reverse": [0.34, 0.42], "ramp": 2}}
+    assert validate_config(config) == []
+    assert motor_ramp(config, "M6") == 2.0
+    assert motor_ramp(config, "M1") == config["tuning"]["motor_ramp"]
+    assert motor_band(config, "M8", "reverse") == (0.34, 0.42)   # the ramp does not upset the bands
+    config["motor_bands"] = {"M6": {"ramp": -1}}
+    assert any("ramp" in e for e in validate_config(config))
+
+
+def test_steer_scale_defaults_to_one_and_is_validated():
+    from common.config import default_config, steer_scale, validate_config
+    config = default_config()
+    assert steer_scale(config, "BR") == (1.0, 1.0)
+    config["steer_scale"] = {"BR": {"pos": 0.4}}
+    assert validate_config(config) == []
+    assert steer_scale(config, "BR") == (0.4, 1.0)
+    config["steer_scale"] = {"BR": {"pos": 0.0}, "XX": {}}
+    errors = validate_config(config)
+    assert any("BR.pos" in e for e in errors) and any("XX" in e for e in errors)

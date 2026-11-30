@@ -185,3 +185,51 @@ def test_brake_time_after_disable_is_a_setting(robot):
     assert all(o.braking for o in outputs(robot))
     run(robot, 1.1, DriveCommand(seq=4, enabled=False))
     assert not any(o.braking for o in outputs(robot))          # coasting after 1 s, not 15
+
+
+def test_manual_control_runs_several_motors_at_exact_duties(robot):
+    run(robot, 0.05, DriveCommand(seq=1, enabled=False))
+    run(robot, 0.05, DriveCommand(seq=2, enabled=True))
+    run(robot, 0.1, DriveCommand(seq=3, enabled=True, vx=0.8, test_duty={"M6": -0.35, "M7": 0.5}))
+    out = lambda m: robot._hardware.output_for_motor(robot.config, m)
+    assert out("M6").output == pytest.approx(-0.35)              # exact duty, the driving stick ignored
+    assert out("M7").output == pytest.approx(0.5)
+    assert all(out(m).output == 0.0 for m in ("M1", "M2", "M3", "M8"))
+    assert robot._manual == {"M6": -0.35, "M7": 0.5}
+
+
+def test_manual_control_stops_on_disable_and_ignores_unknown_motors(robot):
+    run(robot, 0.05, DriveCommand(seq=1, enabled=False))
+    run(robot, 0.05, DriveCommand(seq=2, enabled=True))
+    run(robot, 0.1, DriveCommand(seq=3, enabled=True, test_duty={"M3": 0.6}))
+    run(robot, 0.05, DriveCommand(seq=4, enabled=False, test_duty={"M3": 0.6}))
+    assert robot._hardware.output_for_motor(robot.config, "M3").output == 0.0
+    assert robot._manual is None
+    run(robot, 0.05, DriveCommand(seq=5, enabled=True, test_duty={"M9": 1.0}))
+    assert robot._manual == {}                                   # not a motor: everything stays off
+
+
+def test_manual_control_needs_no_fields_from_an_older_station():
+    msg = DriveCommand(seq=1).to_message()
+    del msg["test_duty"]
+    command = DriveCommand.from_message(msg)
+    assert command is not None and command.test_duty == {}
+    msg["test_duty"] = {"M1": True}
+    assert DriveCommand.from_message(msg) is None
+
+
+def test_a_trace_of_the_enabled_stretch_is_saved_on_disable(robot):
+    import csv, time
+    run(robot, 0.05, DriveCommand(seq=1, enabled=False))
+    run(robot, 0.5, DriveCommand(seq=2, enabled=True, vx=0.6))
+    run(robot, 0.05, DriveCommand(seq=3, enabled=False))
+    for _ in range(50):
+        files = list(robot._trace_dir.glob("trace_*.csv"))
+        if files:
+            break
+        time.sleep(0.02)
+    assert len(files) == 1
+    rows = list(csv.DictReader(open(files[0])))
+    assert 20 <= len(rows) <= 30                     # 0.5 s at 50 lines a second
+    assert float(rows[-1]["vx"]) == 0.6
+    assert {"BR_angle", "BR_target", "BR_a", "BR_b", "BR_stale"} <= set(rows[0])

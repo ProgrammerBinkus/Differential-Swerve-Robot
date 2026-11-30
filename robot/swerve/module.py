@@ -35,12 +35,13 @@ class DiffSwerveModule:
     * Driving is open-loop: there are no drive encoders, so drive is the
       wanted wheel speed divided by the measured top speed.
 
-    A module whose encoder stops answering is marked faulted and coasts until
-    readings come back, because steering without an angle would spin the
-    wheel uncontrollably.
+    While the encoder has no fresh reading (motor noise can lock an I2C bus for ~0.6 s) the
+    module holds still: steering on a stale angle would keep turning the wheel past its
+    target without seeing it move. Only after ``MAX_CONSECUTIVE_READ_ERRORS`` loops in a row
+    without a reading is it marked faulted, and it coasts until readings come back.
     """
 
-    MAX_CONSECUTIVE_READ_ERRORS = 10  # 50 ms at 200 Hz
+    MAX_CONSECUTIVE_READ_ERRORS = 200  # 1 s at 200 Hz: rides through the bus lock-ups motor noise causes
     # The most the encoder can really move in one loop: 1/8 of a turn is 22.5 degrees of
     # steering in 5 ms (12 module turns a second; the real modules were measured at 6.5).
     # A reading further than this from the last good one is I2C noise, not motion. It must
@@ -64,6 +65,8 @@ class DiffSwerveModule:
         self._target_rad: Optional[float] = None
         self._read_errors = 0   # reads in a row that failed or were ignored
         self.rejected_reads = 0
+        self.dropouts = 0       # times the readings stopped (each ended once a good one came back)
+        self.steer_scale = (1.0, 1.0)   # (positive, negative) steering strength: config steer_scale
 
         self.raw: Optional[int] = None
         self.fault = False
@@ -77,6 +80,11 @@ class DiffSwerveModule:
     def ready(self) -> bool:
         """True once the angle is known and the encoder is answering."""
         return self._tracker.initialized and not self.fault
+
+    @property
+    def stale(self) -> bool:
+        """True while the latest reading failed or was ignored: the angle may be out of date."""
+        return self._read_errors > 0
 
     @property
     def angle_rad(self) -> float:
@@ -100,6 +108,11 @@ class DiffSwerveModule:
             raw = self._encoder.read_raw()
         except OSError as exc:
             self._read_errors += 1
+            if self._read_errors == 1:
+                self.dropouts += 1
+                if self.dropouts == 1 or self.dropouts % 50 == 0:
+                    log.warning("%s: encoder reading missed, holding the wheel still (%d dropouts so far)",
+                                self.name, self.dropouts)
             if self._read_errors >= self.MAX_CONSECUTIVE_READ_ERRORS and not self.fault:
                 self.fault = True
                 log.error("%s: encoder stopped answering (%s); module disabled", self.name, exc)
@@ -136,7 +149,7 @@ class DiffSwerveModule:
 
     def plan(self, desired: SwerveModuleState, max_speed_mps: float) -> tuple[float, float]:
         """(drive, steer) toward a wanted state. ``desired`` is modified in place."""
-        if not self.ready:
+        if not self.ready or self.stale:
             return 0.0, 0.0
         current = Rotation2d(self.angle_rad)
         if abs(desired.speed) <= self._hold_threshold * max_speed_mps:
@@ -163,7 +176,7 @@ class DiffSwerveModule:
         zero, so the module takes the shortest way to a true zero (never the
         180-degree flip, which the encoder could not tell apart at start-up).
         """
-        if not self.ready:
+        if not self.ready or self.stale:
             return 0.0, 0.0
         self._target_rad = 0.0
         return 0.0, self._steer_toward(0.0)
@@ -174,7 +187,8 @@ class DiffSwerveModule:
         return abs(_wrap(self._target_rad - self.angle_rad)) <= tolerance_rad
 
     def _steer_toward(self, target_rad: float) -> float:
-        return clamp(self._pid.calculate(self.angle_rad, target_rad), self._steer_limit)
+        steer = clamp(self._pid.calculate(self.angle_rad, target_rad), self._steer_limit)
+        return steer * (self.steer_scale[0] if steer > 0.0 else self.steer_scale[1])
 
     # ---------------------------------------------------------------- output
 
@@ -222,6 +236,14 @@ class DiffSwerveModule:
         self._pid.reset()
         return offset
 
+    def trace_row(self) -> list[Any]:
+        """angle, target, drive, steer, motor A and B power on the pins, stale: one module's line in a trace."""
+        return [round(math.degrees(_wrap(self.angle_rad)), 1) if self._tracker.initialized else "",
+                round(math.degrees(_wrap(self._target_rad)), 1) if self._target_rad is not None else "",
+                round(self.drive, 3), round(self.steer, 3),
+                round(getattr(self._motor_a, "applied", 0.0), 3), round(getattr(self._motor_b, "applied", 0.0), 3),
+                int(self.stale or self.fault)]
+
     def telemetry(self) -> dict[str, Any]:
         a, b = mix(self.drive, self.steer)
         return {
@@ -233,4 +255,6 @@ class DiffSwerveModule:
             "raw": self.raw,
             "offset": self._tracker.offset,
             "fault": self.fault,
+            "stale": self.stale,          # no fresh encoder reading this loop: the wheel is holding still
+            "dropouts": self.dropouts,
         }

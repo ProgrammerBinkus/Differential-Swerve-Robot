@@ -23,6 +23,7 @@ class MotorOutput(Protocol):
     def configure(self, forward_band: tuple[float, float], reverse_band: tuple[float, float],
                   ramp_per_s: float | None) -> None: ...
     def set(self, command: float) -> None: ...
+    def set_raw(self, duty: float) -> None: ...   # signed duty, no band and no ramp (manual test)
     def stop(self) -> None: ...   # coast
     def brake(self) -> None: ...  # short the motor leads
     def close(self) -> None: ...
@@ -163,6 +164,23 @@ class HBridgeChannel:
         self.output = command
         self.braking = False
 
+    @property
+    def applied(self) -> float:
+        """The signed power actually on the pins right now, after the power band and the soft start."""
+        return 0.0 if self.braking else self._applied
+
+    def set_raw(self, duty: float) -> None:
+        """Apply a signed duty exactly (-1 to 1), skipping the power band and the soft start.
+
+        For the manual motor test only: the driver sees what the H-bridge really does at each duty.
+        """
+        duty = _clamp_unit(duty)
+        self._applied = duty
+        self._last_set = time.monotonic()
+        self._write(duty)
+        self.output = duty
+        self.braking = False
+
     def _write(self, command: float) -> None:
         reverse = command < 0.0
         duty = 1.0 + command if reverse else command
@@ -218,6 +236,13 @@ class SimMotorOutput:
     def set(self, command: float) -> None:
         self.output = _clamp_unit(command)
         self.braking = False
+
+    def set_raw(self, duty: float) -> None:
+        self.set(duty)
+
+    @property
+    def applied(self) -> float:
+        return self.output
 
     def stop(self) -> None:
         self.output = 0.0

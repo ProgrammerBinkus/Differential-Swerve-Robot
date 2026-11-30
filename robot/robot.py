@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import collections
+import csv
 import enum
 import logging
 import math
 import queue
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Any
 
-from common.config import MAPPING_SECTIONS, ConfigError, merge_config, validate_config
+from common.config import MAPPING_SECTIONS, MOTOR_IDS, ConfigError, merge_config, validate_config
 from common.protocol import PROTOCOL_VERSION, TCP_PORT, TELEMETRY_RATE_HZ, UDP_PORT, DriveCommand, MsgType
 from robot.config_store import ConfigStore
 from robot.hardware import HardwareError, open_hardware
@@ -59,6 +62,7 @@ class Robot:
     """
 
     HOMING_TIMEOUT_S = 4.0
+    TRACE_HZ = 50
     SHUTDOWN_HOMING_S = 2.5
     # Long enough to stop from full speed: with this gearing, braking is about twice as strong as
     # rolling resistance alone, so a robot at ~9 m/s takes roughly 10 s to stop on asphalt.
@@ -109,6 +113,11 @@ class Robot:
         self._homing_started = 0.0
         self._brake_until = -math.inf   # braking after a disable lasts until this time
         self._check: MotorCheck | None = None   # the running or last motor check
+        self._manual: dict[str, float] | None = None   # duties the Motors tab is running by hand
+        # The last minute of every enabled stretch, 50 times a second, saved to traces/ on disable.
+        self._trace: collections.deque[list[Any]] = collections.deque(maxlen=self.TRACE_HZ * 60)
+        self._trace_dir = Path(config_path).parent / "traces"
+        self._trace_count = 0
         self._telemetry_seq = 0
         self._loop_ms = 0.0
         self._loop_ms_max = 0.0
@@ -172,10 +181,70 @@ class Robot:
             self._run_homing(now)
         elif self._mode is Mode.CHECKING:
             self._run_check(now)
+        elif self._command.test_duty:
+            self._run_manual(self._command.test_duty)
         else:
+            if self._manual is not None:
+                self._end_manual()
             vx, vy, omega = (limiter.calculate(target, dt) for limiter, target in
                              zip(self._limiters, (self._command.vx, self._command.vy, self._command.omega)))
             self._drivetrain.drive(vx, vy, omega, self._field_heading())
+        self._record_trace(now)
+        if self._mode is not Mode.DRIVE and self._manual is not None:
+            self._manual = None   # disabling already stopped every motor
+
+    def _run_manual(self, duties: dict[str, float]) -> None:
+        """The Motors tab: each listed motor at its exact duty, every other motor coasting."""
+        if self._manual is None:
+            log.info("Manual motor control from the Motors tab (sticks ignored)")
+        self._manual = {m: duties[m] for m in MOTOR_IDS if m in duties}
+        for motor_id in MOTOR_IDS:
+            output = self._hardware.output_for_motor(self.config, motor_id)
+            duty = self._manual.get(motor_id, 0.0)
+            if duty:
+                output.set_raw(duty)
+            else:
+                output.stop()
+
+    def _end_manual(self) -> None:
+        log.info("Manual motor control over: back to driving")
+        self._manual = None
+        self._drivetrain.stop()
+        self._drivetrain.hold_current_angles()   # do not swing the wheels back to their old targets
+        for limiter in self._limiters:
+            limiter.reset()
+
+    def _record_trace(self, now: float) -> None:
+        self._trace_count += 1
+        if self._mode is Mode.DISABLED or self._trace_count % max(1, round(self.config["loop_hz"] / self.TRACE_HZ)):
+            return
+        c = self._command
+        row: list[Any] = [round(now, 3), self._mode.value, round(c.vx, 3), round(c.vy, 3), round(c.omega, 3)]
+        for module in self._drivetrain.modules:
+            row += module.trace_row()
+        self._trace.append(row)
+
+    def _save_trace(self) -> None:
+        """Write the recorded stretch to traces/trace_<date>_<time>.csv (on its own thread: the loop runs on)."""
+        if not self._trace:
+            return
+        rows, self._trace = list(self._trace), collections.deque(maxlen=self._trace.maxlen)
+        header = ["t", "mode", "vx", "vy", "omega"] + [f"{m.name}_{k}" for m in self._drivetrain.modules
+                                                       for k in ("angle", "target", "drive", "steer", "a", "b", "stale")]
+        path = self._trace_dir / time.strftime("trace_%Y%m%d_%H%M%S.csv")
+
+        def write() -> None:
+            try:
+                self._trace_dir.mkdir(exist_ok=True)
+                with open(path, "w", newline="") as f:
+                    out = csv.writer(f)
+                    out.writerow(header)
+                    out.writerows(rows)
+                log.info("Saved a trace of the last %.0f s enabled: %s", len(rows) / self.TRACE_HZ, path.name)
+            except OSError as exc:
+                log.error("Could not save the trace: %s", exc)
+
+        threading.Thread(target=write, name="trace-writer", daemon=True).start()
 
     def _track_pose(self, dt: float) -> None:
         """Integrate the simulated robot's field position (simulator only)."""
@@ -219,6 +288,7 @@ class Robot:
                     self._check.abort("the robot was disabled")
                     log.warning("Motor check stopped: the robot was disabled")
                 self._mode = Mode.DISABLED
+                self._save_trace()
                 self._brake_until = now + self.config["tuning"]["disable_brake_s"]
                 self._drivetrain.brake()
         elif self._mode is Mode.DISABLED:
@@ -360,6 +430,7 @@ class Robot:
             log.warning("Module mapping changed; steering angles re-read from the encoders")
         else:
             self._drivetrain.apply_tuning(merged["tuning"])
+            self._drivetrain.apply_steer_scale(merged)
             if self._hardware.simulated:
                 self._hardware.reconfigure(merged)  # the simulator's wheel speed follows max_speed_mps
         for limiter in self._limiters:
@@ -441,6 +512,7 @@ class Robot:
             "modules": self._drivetrain.telemetry(),
             "imu": self._hardware.imu.telemetry(),
             "check": self._check.telemetry() if self._check is not None else None,
+            "manual": ({m: round(d, 3) for m, d in self._manual.items()} if self._manual is not None else None),
             # Field position: only the simulator knows it (the real robot has no drive encoders).
             "pose": ({"x": round(self._pose_x, 3), "y": round(self._pose_y, 3), "epoch": self._pose_epoch}
                      if self._hardware.simulated else None),
