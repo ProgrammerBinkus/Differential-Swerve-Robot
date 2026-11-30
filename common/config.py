@@ -66,13 +66,13 @@ class TuningField:
 
 
 TUNING_FIELDS = (
-    TuningField("steer_kp", "Steer kP", 0.0, 5.0, 0.8, "/rad", 0.01,
+    TuningField("steer_kp", "Steer kP", 0.0, 5.0, 4.0, "/rad", 0.01,
                 "Steer output per radian of angle error. Tune this first."),
-    TuningField("steer_ki", "Steer kI", 0.0, 10.0, 0.0, "/rad·s", 0.01,
+    TuningField("steer_ki", "Steer kI", 0.0, 10.0, 5.0, "/rad·s", 0.01,
                 "Pulls wheels the last few degrees onto target. Above ~1, set a kI zone too, or it overshoots."),
-    TuningField("steer_kd", "Steer kD", 0.0, 0.5, 0.0, "s/rad", 0.001,
+    TuningField("steer_kd", "Steer kD", 0.0, 0.5, 0.25, "s/rad", 0.001,
                 "Damps overshoot. Add a little after kP is set."),
-    TuningField("steer_izone_deg", "Steer kI zone", 0.0, 90.0, 0.0, "°", 0.5,
+    TuningField("steer_izone_deg", "Steer kI zone", 0.0, 90.0, 10.0, "°", 0.5,
                 "kI only builds up while the wheel is this close to its target, so it can be stronger without "
                 "overshooting on big turns. 0: always."),
     TuningField("steer_limit", "Steer output limit", 0.05, 1.0, 0.5, "", 0.01,
@@ -83,7 +83,7 @@ TUNING_FIELDS = (
                 "Measured wheel speed at 100% drive. Full stick maps to this."),
     TuningField("max_turn_dps", "Max turn rate", 30.0, 1440.0, 360.0, "°/s", 1.0,
                 "Full turn stick spins the robot this fast, or as fast as the wheels allow if that is less."),
-    TuningField("heading_hold_kp", "Heading hold", 0.0, 0.1, 0.0, "/°", 0.001,
+    TuningField("heading_hold_kp", "Heading hold", 0.0, 0.1, 0.02, "/°", 0.001,
                 "While driving without turning, the gyro holds the robot's heading: turn command per degree "
                 "off. Cancels the slow turn from wheels that don't push alike. Needs the IMU. 0: off."),
     TuningField("accel_limit", "Acceleration limit", 0.5, 20.0, 4.0, "/s", 0.1,
@@ -99,10 +99,10 @@ TUNING_FIELDS = (
     TuningField("motor_ramp", "Motor soft start", 0.0, 50.0, 5.0, "/s", 0.5,
                 "How fast a motor's power may rise (full scale per second), so it spins up instead of tripping "
                 "the H-bridge's 4.2 A cut-out. 0 turns it off."),
-    TuningField("ramp_from_start", "Soft start from band start", 0.0, 1.0, 0.0, "", 1.0,
+    TuningField("ramp_from_start", "Soft start from band start", 0.0, 1.0, 1.0, "", 1.0,
                 "1: the soft start begins at each motor's power band start instead of 0, so motors react at "
                 "once (the start power never tripped the H-bridge in the ramp tests). 0: ramp from 0."),
-    TuningField("burst_below", "Burst mode below", 0.0, 0.5, 0.0, "", 0.01,
+    TuningField("burst_below", "Burst mode below", 0.0, 0.5, 0.2, "", 0.01,
                 "Commands smaller than this run the motor in short bursts at this command's power instead of "
                 "continuously, so wheels can move slower than the motors' smallest steady speed. 0: off."),
     TuningField("burst_period_ms", "Burst period", 10.0, 200.0, 40.0, "ms", 5.0,
@@ -119,6 +119,14 @@ TUNING_FIELDS = (
                 "How close to zero counts as parked."),
 )
 TUNING_BY_KEY = {field.key: field for field in TUNING_FIELDS}
+
+# The starting values for the steering and driving fixes, found on the Real-motor sim
+# (tools/sim_steering.py; docs/robot-test-plan.md). They are the defaults above, and the Tuning
+# tab's "Load starting values" button applies them to a robot or simulator that already has its own.
+STARTING_TUNING = {
+    "steer_kp": 4.0, "steer_ki": 5.0, "steer_kd": 0.25, "steer_izone_deg": 10.0, "steer_limit": 0.5,
+    "burst_below": 0.2, "burst_period_ms": 40.0, "ramp_from_start": 1.0, "heading_hold_kp": 0.02,
+}
 
 
 def _hbridge_channel(pwm_chip: int, pwm_channel: int, pwm_pin: int, pwm_function: str,

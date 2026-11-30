@@ -88,8 +88,9 @@ _ROBOT_SETTINGS: dict[str, Any] = {
         "BL": {"motor_a": "M1", "motor_b": "M8", "invert_a": False, "invert_b": False},
         "BR": {"motor_a": "M7", "motor_b": "M6", "invert_a": True, "invert_b": True},
     },
-    "tuning": {"steer_kp": 1.1, "steer_limit": 0.4, "forward_start": 0.60, "forward_max": 0.72,
-               "reverse_start": 0.15, "reverse_max": 0.32, "motor_ramp": 5.0},
+    "tuning": {"steer_kp": 1.1, "steer_ki": 0.0, "steer_kd": 0.0, "steer_izone_deg": 0.0, "steer_limit": 0.4,
+               "forward_start": 0.60, "forward_max": 0.72, "reverse_start": 0.15, "reverse_max": 0.32,
+               "motor_ramp": 5.0, "burst_below": 0.0, "ramp_from_start": 0.0, "heading_hold_kp": 0.0},
     "motor_bands": {
         "M1": {"forward": [0.64, 0.72], "reverse": [0.21, 0.223]},
         "M2": {"forward": [0.62, 0.664], "reverse": [0.15, 0.25]},

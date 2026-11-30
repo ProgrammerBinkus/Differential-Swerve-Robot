@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Any, Callable, Optional
 
-from common.config import TUNING_FIELDS
+from common.config import STARTING_TUNING, TUNING_FIELDS
 from station import theme
 from station.widgets import Card, NumberRow
 
@@ -59,6 +59,16 @@ class TuningTab(ttk.Frame):
             ttk.Label(guide, text=text, style="Card.TLabel", wraplength=480, justify="left").grid(
                 row=1 + index, column=0, sticky="w", pady=2)
 
+        start = Card(self, "Starting values")
+        start.grid(row=1, column=1, sticky="new", pady=(12, 0))
+        ttk.Label(start, text="The steering and driving fixes at the values the Real-motor sim liked best: "
+                              "steer kP 4, kI 5, kD 0.25, kI zone 10°, limit 0.5, burst mode below 0.2 every "
+                              "40 ms, soft start from band start, heading hold 0.02. Everything else stays "
+                              "as it is. Wheels off the ground the first time (docs/robot-test-plan.md).",
+                  style="Card.TLabel", wraplength=480, justify="left").grid(row=1, column=0, sticky="w", pady=2)
+        self._start_button = ttk.Button(start, text="Load starting values", command=self.load_starting_values)
+        self._start_button.grid(row=2, column=0, sticky="w", pady=(6, 0))
+
         self._status = ttk.Label(self, text="Waiting for the robot's configuration...", style="Muted.TLabel")
         self._status.grid(row=2, column=0, columnspan=2, sticky="w", pady=(12, 0))
         self._refresh_inputs()
@@ -103,6 +113,18 @@ class TuningTab(ttk.Frame):
         editable = self._connected and self._config is not None
         for row in self._rows.values():
             row.set_enabled(editable)
+        if hasattr(self, "_start_button"):
+            self._start_button.state(["!disabled"] if editable else ["disabled"])
+
+    def load_starting_values(self) -> None:
+        """Put the starting values into their rows and send them, like editing them by hand."""
+        if not self._connected or self._config is None:
+            return
+        self._loading = True
+        for key, value in STARTING_TUNING.items():
+            self._rows[key].set(value, notify=False)
+        self._loading = False
+        self._on_edit()
 
     def _on_edit(self) -> None:
         if self._loading or self._config is None:
