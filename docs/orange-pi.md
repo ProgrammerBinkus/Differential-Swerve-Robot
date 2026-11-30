@@ -111,14 +111,14 @@ boots to a text console. On a freshly flashed card the fix isn't there yet, so u
    PWM pulses, reverse keeps it flowing, so reverse pushes much harder at the same duty and forward does
    little below ~60%. The Tuning tab's power bands map each direction onto the duty range where it
    works; on the AT8236 boards that's about 60-78% forward and 15-40% reverse (from a slow ramp test),
-   and above that the board's ~2 A current limit stalls the motor.
+   and above that the chip's 4.2 A overcurrent trip cuts the motor out (it hums).
 5. **Stiff mechanics.** One motor turning a module with its partner braked has to overcome all of the
    module's friction: a module that's stiff by hand won't move in the motor check.
 
 ### Where the motors stood on 2026-11-25
 
-The AT8236 boards are small for these motors (their ~2 A limit against an ~8 A stall), so each motor
-only works inside a narrow duty band. The Pi's `robot_config.json` holds what the bench tests found
+The AT8236 boards are small for these motors (their 4.2 A overcurrent trip against an ~8 A stall), so
+each motor only works inside a narrow duty band. The Pi's `robot_config.json` holds what the bench tests found
 (a backup in case the card dies):
 
 - **Motors:** HB1-HB3 have A and B swapped against the wiring sheet: M1 HB1.B, M2 HB1.A, M3 HB2.B,
@@ -138,6 +138,35 @@ motors together, instead.
 
 Still open: which way each wheel rolls on pure drive (sets the invert flags, with the wheels zeroed
 first), and M8 (HB4 B), which never moves forward, so the back-left drifts when driving.
+
+### What the AT8236 datasheet says (researched 2026-11-30)
+
+The AT8236 is a copy of TI's DRV8870 (same pinout: 1 GND, 2 IN2, 3 IN1, 4 VREF, 5 VM, 6 OUT1, 7 ISEN,
+8 OUT2, and the same wording), so [TI's DRV8870 datasheet](https://www.ti.com/lit/gpn/DRV8870) applies.
+
+- **The current limit is the 4.2 A overcurrent trip, not a 2 A limit.** The chip's adjustable limit is
+  VREF / (10 × R_ISEN). These boards use 0.015 Ω sense resistors (R1 and R2, marked R015) and feed VREF
+  3.3 V from the board's VCC pin, which sets it at 22 A: it never acts. So a stalled motor reaches the
+  fixed 4.2 A trip, the chip switches off for ~4 ms and retries: the hum. No resistor moves that trip.
+- **Resistor option (not done):** 0.1 Ω (R100, 2512 size, 2 W) in place of R1/R2 would set the adjustable
+  limit to 3.3 A. The chip would then hold the current there and keep driving (chopping) instead of
+  tripping, so pushing past a band's top would give steady capped force rather than a hum. It wouldn't
+  make forward stronger or give more than ~3.3 A.
+- **Why forward is weak:** TI says drive/brake PWM (slow decay) works best. Reverse gets that (IN2 high,
+  PWM on IN1); forward gets drive/coast (fast decay) because only IN1 carries PWM. Fixing that would need
+  PWM on IN2 too.
+- **PWM frequency:** 0-100 kHz is allowed. When the chip limits current it brakes for a fixed ~30 µs,
+  more than half a 20 kHz cycle. With both inputs low for ~1.2 ms the chip sleeps, so at low
+  frequencies forward (which coasts between pulses) may sleep between pulses.
+
+Software workarounds for the dead zone (both off by default):
+
+- **Burst mode** (Tuning: "Burst mode below", "Burst period"): small commands run the motor in short
+  bursts at its smallest working power, so wheels can move slower than the motors' smallest steady speed.
+  On the Real-motor sim, 0.15 and 40 ms cut steering settle time from ~1.0 s to ~0.67 s.
+- **Low PWM frequency:** `pwm_frequency_hz` may now go down to 20 Hz. `python -m tools.slow_steer FL`
+  measures one wheel's slowest steering speed at 20 kHz, 2 kHz, 500, 200 and 100 Hz (and `--burst 0.15,40`
+  with burst mode) without changing the Pi's config.
 
 ## When the encoders or IMU don't answer
 

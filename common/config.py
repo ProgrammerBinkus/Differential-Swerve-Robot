@@ -96,6 +96,11 @@ TUNING_FIELDS = (
     TuningField("motor_ramp", "Motor soft start", 0.0, 50.0, 5.0, "/s", 0.5,
                 "How fast a motor's power may rise (full scale per second), so it spins up instead of tripping "
                 "the H-bridge's 4.2 A cut-out. 0 turns it off."),
+    TuningField("burst_below", "Burst mode below", 0.0, 0.5, 0.0, "", 0.01,
+                "Commands smaller than this run the motor in short bursts at this command's power instead of "
+                "continuously, so wheels can move slower than the motors' smallest steady speed. 0: off."),
+    TuningField("burst_period_ms", "Burst period", 10.0, 200.0, 40.0, "ms", 5.0,
+                "Length of one burst cycle. Longer gives finer steps but a jerkier push."),
     TuningField("one_way_drive", "Roll one direction only", 0.0, 1.0, 0.0, "", 1.0,
                 "1: each wheel only rolls with both motors in reverse (the AT8236's strong direction) and turns "
                 "180° instead of rolling the other way. 0: normal. Needs both of a wheel's motors inverted alike."),
@@ -494,7 +499,7 @@ def validate_config(config: dict[str, Any]) -> list[str]:
     _check_range(errors, "geometry.module_offset_m",
                  geometry.get("module_offset_m") if isinstance(geometry, dict) else None, 0.02, 1.0)
     _check_range(errors, "loop_hz", config.get("loop_hz"), 50, 1000)
-    _check_range(errors, "pwm_frequency_hz", config.get("pwm_frequency_hz"), 1000, 100000)
+    _check_range(errors, "pwm_frequency_hz", config.get("pwm_frequency_hz"), 20, 100000)
     _check_range(errors, "watchdog_s", config.get("watchdog_s"), 0.05, 2.0)
     if not isinstance(config.get("field_relative"), bool):
         errors.append("field_relative must be true or false")

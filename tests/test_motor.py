@@ -111,3 +111,36 @@ def test_brake_resets_the_ramp(monkeypatch):
     clock[0] += 0.01
     motor.set(0.5)
     assert pin.value is False and round(pwm.duty_cycle, 6) == 0.05
+
+
+def test_burst_mode_pulses_small_commands_at_the_burst_power(monkeypatch):
+    import robot.hardware.motor as motor_module
+    now = [0.0]
+    monkeypatch.setattr(motor_module.time, "monotonic", lambda: now[0])
+    motor, pwm, pin = channel()
+    motor.configure(forward_band=(0.6, 0.8), reverse_band=(0.2, 0.4), ramp_per_s=5.0,
+                    burst_below=0.2, burst_period_s=0.04)
+    on = []
+    for step in range(8):                      # one 40 ms burst period, 5 ms steps
+        now[0] = step * 0.005
+        motor.set(0.05)                        # a quarter of burst_below: on a quarter of the time
+        on.append(motor.applied)
+    assert [round(x, 6) for x in on[:2]] == [0.64, 0.64]            # the power a 0.2 command gets: 0.6 + 0.2 * (0.8 - 0.6)
+    assert on[2:] == [0.0] * 6                 # coasting the rest of the period
+    now[0] = 0.0
+    motor.set(-0.15)
+    assert round(motor.applied, 6) == -0.24    # reverse bursts at its own band's power, at once (no ramp)
+
+
+def test_burst_mode_leaves_bigger_commands_and_off_alone(monkeypatch):
+    import robot.hardware.motor as motor_module
+    monkeypatch.setattr(motor_module.time, "monotonic", lambda: 0.0)
+    motor, pwm, pin = channel()
+    motor.configure(forward_band=(0.0, 1.0), reverse_band=(0.0, 1.0), ramp_per_s=None, burst_below=0.2)
+    motor.set(0.5)
+    assert motor.applied == 0.5
+    motor.set(0.01)                            # under the 2% deadzone: still off
+    assert motor.applied == 0.0
+    motor.configure(forward_band=(0.0, 1.0), reverse_band=(0.0, 1.0), ramp_per_s=None)
+    motor.set(0.05)
+    assert motor.applied == 0.05               # burst mode off by default

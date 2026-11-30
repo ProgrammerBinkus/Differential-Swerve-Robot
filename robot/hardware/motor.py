@@ -21,7 +21,7 @@ class MotorOutput(Protocol):
     braking: bool
 
     def configure(self, forward_band: tuple[float, float], reverse_band: tuple[float, float],
-                  ramp_per_s: float | None) -> None: ...
+                  ramp_per_s: float | None, burst_below: float = 0.0, burst_period_s: float = 0.04) -> None: ...
     def set(self, command: float) -> None: ...
     def set_raw(self, duty: float) -> None: ...   # signed duty, no band and no ramp (manual test)
     def stop(self) -> None: ...   # coast
@@ -65,6 +65,16 @@ class HBridgeChannel:
     * ``ramp_per_s`` lets the applied power *rise* only this fast (full scale
       per second), so the motor spins up before it can ask for a stall-sized
       surge. Lowering the power, braking and stopping are always immediate.
+    * *burst mode* (``burst_below`` above 0) gives small commands a speed the
+      band can't: the smallest power that moves a motor already turns it fast,
+      so a command under ``burst_below`` instead runs the motor at the power
+      ``burst_below`` would get, but only for that share of each
+      ``burst_period_s`` (a command of half ``burst_below`` is on half the
+      time), and coasts the rest. The wheel's own weight smooths the bursts
+      into a slow average. Bursts skip the soft start: their power is near the
+      band's start, which the ramp tests showed never trips the H-bridge. All
+      channels burst in step (one shared clock), so a module's two motors
+      always push together.
     """
 
     def __init__(self, name: str, pwm, direction) -> None:
@@ -78,14 +88,28 @@ class HBridgeChannel:
         self.forward_band = (0.0, 1.0)  # (start, max) duty for forward commands
         self.reverse_band = (0.0, 1.0)
         self.ramp_per_s = None        # None: no ramp, power changes at once
+        self.burst_below = 0.0        # 0: burst mode off
+        self.burst_period_s = 0.04
         self._applied = 0.0           # the command actually on the pins, after scaling and ramping
         self._last_set = None
 
     def configure(self, forward_band: tuple[float, float], reverse_band: tuple[float, float],
-                  ramp_per_s: float | None) -> None:
+                  ramp_per_s: float | None, burst_below: float = 0.0, burst_period_s: float = 0.04) -> None:
         self.forward_band = forward_band
         self.reverse_band = reverse_band
         self.ramp_per_s = ramp_per_s
+        self.burst_below = burst_below
+        self.burst_period_s = burst_period_s
+
+    def _burst(self, command: float, now: float) -> float | None:
+        """The power for a command in burst mode, or ``None`` if burst mode doesn't apply to it."""
+        size = abs(command)
+        if self.burst_below <= 0.0 or not DEADZONE <= size < self.burst_below:
+            return None
+        phase = (now % self.burst_period_s) / self.burst_period_s
+        if phase >= size / self.burst_below:
+            return 0.0
+        return self._map(self.burst_below if command > 0.0 else -self.burst_below)
 
     def _map(self, command: float) -> float:
         """A command (-1 to 1) to the signed power actually sent, through the direction's band."""
@@ -147,8 +171,16 @@ class HBridgeChannel:
 
     def set(self, command: float) -> None:
         command = _clamp_unit(command)
-        target = self._map(command)
         now = time.monotonic()
+        burst = self._burst(command, now)
+        if burst is not None:
+            self._last_set = now
+            self._applied = burst
+            self._write(burst)
+            self.output = command
+            self.braking = False
+            return
+        target = self._map(command)
         dt = 0.0 if self._last_set is None else min(now - self._last_set, 0.05)
         self._last_set = now
         applied = self._applied
@@ -230,7 +262,7 @@ class SimMotorOutput:
         self.braking = False
 
     def configure(self, forward_band: tuple[float, float], reverse_band: tuple[float, float],
-                  ramp_per_s: float | None) -> None:
+                  ramp_per_s: float | None, burst_below: float = 0.0, burst_period_s: float = 0.04) -> None:
         pass  # the simulated motors are ideal: equally strong both ways, no overcurrent trip
 
     def set(self, command: float) -> None:

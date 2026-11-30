@@ -72,7 +72,8 @@ class Hardware:
             ramp = motor_ramp(config, motor_id)
             output = self.outputs[".".join(motor_channel(config, motor_id))]
             output.configure(motor_band(config, motor_id, "forward"), motor_band(config, motor_id, "reverse"),
-                             ramp if ramp > 0 else None)
+                             ramp if ramp > 0 else None, config["tuning"]["burst_below"],
+                             config["tuning"]["burst_period_ms"] / 1000.0)
 
     def step(self, dt: float) -> None:
         """Advance the simulator, if there is one."""

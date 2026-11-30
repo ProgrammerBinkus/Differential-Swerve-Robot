@@ -154,3 +154,23 @@ def test_sim_steering_scores_a_tuning_change(monkeypatch):
                              "steer_izone_deg": 10.0})
     new = tool.evaluate(config, realistic=True, seeds=1)
     assert new["error_deg"] < old["error_deg"]
+
+
+def test_burst_mode_helps_on_the_realistic_sim(monkeypatch):
+    import tools.sim_steering as tool
+    monkeypatch.setattr(tool, "COURSE", tool.COURSE[:3])
+    config = robot_like_config()
+    config["tuning"].update({"steer_kp": 4.0, "steer_ki": 5.0, "steer_kd": 0.25, "steer_limit": 0.5,
+                             "steer_izone_deg": 10.0})
+    without = tool.evaluate(config, realistic=True, seeds=2)
+    config["tuning"].update({"burst_below": 0.15, "burst_period_ms": 40.0})
+    with_bursts = tool.evaluate(config, realistic=True, seeds=2)
+    assert with_bursts["settle_s"] < without["settle_s"]
+
+
+def test_low_pwm_frequencies_are_allowed():
+    config = default_config()
+    config["pwm_frequency_hz"] = 100
+    assert validate_config(config) == []
+    config["pwm_frequency_hz"] = 5
+    assert validate_config(config)

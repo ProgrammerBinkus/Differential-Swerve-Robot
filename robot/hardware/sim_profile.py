@@ -7,7 +7,7 @@ the robot. This profile is what the bench tests measured (docs/orange-pi.md, the
 ``motor_bands`` and its Nov 2026 test logs), so the simulator can misbehave the same way.
 
 Each motor has, per direction, the duty where it starts to move and the duty where the
-H-bridge's ~2 A current limit trips. In between, its speed rises with duty; above the trip it
+H-bridge's 4.2 A overcurrent protection trips. In between, its speed rises with duty; above the trip it
 collapses to a hum, so more duty can mean *less* speed. Forward (direction pin low) coasts
 between PWM pulses and is much weaker than reverse.
 """
