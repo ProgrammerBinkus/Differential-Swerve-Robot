@@ -1,0 +1,121 @@
+# Rebuilds the Windows driver station app whenever code that goes into it changes.
+#
+# Every push and pull request: runs the tests, builds the app with packaging\build.ps1 and keeps the
+# portable zip and the installer as a downloadable artifact on the run's page (Actions tab).
+#
+# Pushes to main also update the "Driver Station (latest)" release, so the newest installer is always at
+#   https://github.com/ProgrammerBinkus/Differential-Swerve-Robot/releases/latest
+# Running the new installer over an installed copy upgrades it in place and keeps your settings.
+name: Driver station build
+
+on:
+  push:
+    paths:
+      - "station/**"
+      - "common/**"
+      - "robot/**"          # the built-in simulator is the robot program
+      - "packaging/**"
+      - "tests/**"
+      - "main.py"
+      - "requirements-*.txt"
+      - ".github/workflows/driver-station.yml"
+  pull_request:
+    paths:
+      - "station/**"
+      - "common/**"
+      - "robot/**"          # the built-in simulator is the robot program
+      - "packaging/**"
+      - "tests/**"
+      - "main.py"
+      - "requirements-*.txt"
+      - ".github/workflows/driver-station.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: driver-station-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.info.outputs.version }}
+      build: ${{ steps.info.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python packages
+        shell: pwsh
+        run: |
+          python -m venv venv
+          venv\Scripts\python -m pip install --upgrade pip
+          venv\Scripts\pip install -r requirements-build.txt -r requirements-dev.txt
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          # Windows Server 2025 images no longer include it.
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+
+      - name: Test and build
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File packaging\build.ps1
+
+      - name: Name the build
+        id: info
+        shell: pwsh
+        run: |
+          $version = (venv\Scripts\python -c "import station; print(station.__version__)").Trim()
+          $build = (git rev-parse --short HEAD).Trim()
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "build=$build" >> $env:GITHUB_OUTPUT
+          # Fixed names too, so the release's download links never change.
+          Copy-Item "dist\DifferentialSwerveDriverStation-$version-setup.exe" "dist\DriverStation-setup.exe"
+          Copy-Item "dist\DifferentialSwerveDriverStation-$version-portable.zip" "dist\DriverStation-portable.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DriverStation-${{ steps.info.outputs.version }}-${{ steps.info.outputs.build }}
+          path: |
+            dist/DriverStation-setup.exe
+            dist/DriverStation-portable.zip
+          retention-days: 30
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DriverStation-${{ needs.build.outputs.version }}-${{ needs.build.outputs.build }}
+          path: dist
+
+      - name: Publish the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: driver-station-latest
+          NOTES: |
+            Driver station ${{ needs.build.outputs.version }}, build ${{ needs.build.outputs.build }}, from commit ${{ github.sha }}.
+
+            Run DriverStation-setup.exe to install or upgrade (close the app first, or the installer will close it). DriverStation-portable.zip is the same app without an installer.
+        run: |
+          # One release that moves with main: drop the old one and its tag, then publish this build.
+          gh release delete "$TAG" --cleanup-tag --yes || true
+          gh release create "$TAG" dist/DriverStation-setup.exe dist/DriverStation-portable.zip \
+            --target "$GITHUB_SHA" --latest \
+            --title "Driver Station ${{ needs.build.outputs.version }} (build ${{ needs.build.outputs.build }})" \
+            --notes "$NOTES"

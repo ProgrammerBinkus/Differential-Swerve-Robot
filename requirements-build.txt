@@ -1,5 +1,6 @@
 ﻿# Building the Windows app (packaging\build.ps1).
 -r requirements-station.txt
+robotpy-wpimath>=2025.0   # the built-in simulator, bundled into the app
 pyinstaller>=6.10
 pillow>=10       # only for packaging\make_icon.py
 pytest>=8

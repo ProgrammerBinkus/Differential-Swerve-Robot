@@ -20,6 +20,15 @@ try {
         if ($LASTEXITCODE) { throw "Tests failed; not building." }
     }
 
+    # Stamp the commit into the app so its header shows which build is installed ("BUILD a1b2c3d").
+    # A "+" means the working tree had uncommitted changes.
+    $build = ""
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        $build = (git rev-parse --short HEAD 2>$null)
+        if ($build -and (git status --porcelain --untracked-files=no 2>$null)) { $build = "$build+" }
+    }
+    Set-Content -Path "station\_build.py" -Encoding ascii -Value "BUILD = `"$build`"  # written by packaging\build.ps1"
+
     & $python -m PyInstaller --noconfirm --clean --log-level WARN --distpath dist --workpath build packaging\station.spec
     if ($LASTEXITCODE) { throw "PyInstaller failed." }
 

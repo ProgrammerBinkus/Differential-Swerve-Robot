@@ -7,14 +7,15 @@ import logging
 import sys
 import tkinter as tk
 
-from station import APP_NAME, __version__
+from station import APP_NAME, BUILD, __version__
 from station import windows
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="station", description=f"{APP_NAME} {__version__}")
+    full_version = f"{__version__} ({BUILD})" if BUILD else __version__
+    parser = argparse.ArgumentParser(prog="station", description=f"{APP_NAME} {full_version}")
     parser.add_argument("--host", help="robot hostname or IP for this session (default: the saved address)")
-    parser.add_argument("--version", action="version", version=f"{APP_NAME} {__version__}")
+    parser.add_argument("--version", action="version", version=f"{APP_NAME} {full_version}")
     args = parser.parse_args(argv)
 
     windows.configure_logging()
@@ -31,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     from station.app import StationApp
     from station.settings import StationSettings
 
-    log.info("%s %s starting", APP_NAME, __version__)
+    log.info("%s %s starting", APP_NAME, full_version)
     try:
         root = tk.Tk()
         root.report_callback_exception = lambda *exc_info: log.error("Error in the UI", exc_info=exc_info)

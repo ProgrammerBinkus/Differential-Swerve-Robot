@@ -10,7 +10,7 @@ from typing import Any, Optional
 
 from common.config import MODULE_NAMES, deep_update, default_config
 from common.protocol import COMMAND_RATE_HZ, PROTOCOL_VERSION, DriveCommand, MsgType
-from station import APP_NAME, __version__, theme
+from station import APP_NAME, BUILD, __version__, theme
 from station.gamepad import Gamepad, GamepadState
 from station.keyboard import KeyboardDrive, is_text_input
 from station.link import LINK_EVENT, RobotLink
@@ -125,7 +125,8 @@ class StationApp:
         header.columnconfigure(0, weight=1)
         title = ttk.Frame(header)
         title.grid(row=0, column=0, sticky="sw", pady=(16, 0))
-        overline = ttk.Label(title, text=f"DIFFERENTIAL SWERVE DRIVEBASE  ·  CONTROL  ·  V{__version__}",
+        overline = ttk.Label(title, text=f"DIFFERENTIAL SWERVE DRIVEBASE  ·  CONTROL  ·  V{__version__}"
+                                  + (f"  ·  BUILD {BUILD}" if BUILD else ""),
                              style="Label.TLabel")
         overline.pack(anchor="w")
         heading = ttk.Label(title, text="Driver Station", style="Title.TLabel")

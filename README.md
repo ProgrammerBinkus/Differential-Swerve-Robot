@@ -304,6 +304,14 @@ powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 ```
 
 The build runs the tests first. In VS Code you can also use **Terminal → Run Task → Build Windows app**.
+
+**GitHub builds it for me too.** Every push that touches the app's code (`station/`, `common/`, `robot/`,
+`packaging/`, tests or requirements) runs `.github/workflows/driver-station.yml` on a Windows machine:
+tests, then `build.ps1`. The installer and portable zip are on that run's page in the **Actions** tab.
+Pushes to `main` also replace the **Driver Station (latest)** release, so the newest installer is always
+at [releases/latest](https://github.com/ProgrammerBinkus/Differential-Swerve-Robot/releases/latest).
+Running it over the installed app upgrades it in place and keeps my settings. The window header shows
+which commit a build came from (`BUILD a1b2c3d`, with a `+` if it was built with uncommitted changes).
 What you get in `dist\`:
 
 | File | Use |

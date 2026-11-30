@@ -19,4 +19,5 @@ station_settings.json
 # Windows app build output (packaging\build.ps1)
 build/
 dist/
+station/_build.py
 robot_config.json.tmp
