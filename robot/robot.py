@@ -19,6 +19,7 @@ from common.protocol import PROTOCOL_VERSION, TCP_PORT, TELEMETRY_RATE_HZ, UDP_P
 from robot.config_store import ConfigStore
 from robot.hardware import HardwareError, open_hardware
 from robot.net import BroadcastLogHandler, CommandReceiver, ControlEvent, ControlServer
+from robot.swerve.heading_hold import HeadingHold
 from robot.swerve.drivetrain import Drivetrain
 from robot.swerve.mixing import RateLimiter
 from robot.swerve.motor_check import MotorCheck
@@ -91,6 +92,7 @@ class Robot:
         self._telemetry_every = max(1, round(self.config["loop_hz"] / TELEMETRY_RATE_HZ))
         accel = self.config["tuning"]["accel_limit"]
         self._limiters = [RateLimiter(accel) for _ in range(3)]  # vx, vy, omega
+        self._heading_hold = HeadingHold(self.config["tuning"]["heading_hold_kp"])
 
         if self.config["field_relative"] and self._hardware.imu.status == "absent":
             log.warning("Field-relative drive is on but no IMU was found; driving robot-relative")
@@ -188,6 +190,7 @@ class Robot:
                 self._end_manual()
             vx, vy, omega = (limiter.calculate(target, dt) for limiter, target in
                              zip(self._limiters, (self._command.vx, self._command.vy, self._command.omega)))
+            omega = self._heading_hold.update(vx, vy, omega, self._hardware.imu.heading_deg, dt)
             self._drivetrain.drive(vx, vy, omega, self._field_heading())
         self._record_trace(now)
         if self._mode is not Mode.DRIVE and self._manual is not None:
@@ -211,6 +214,7 @@ class Robot:
         self._manual = None
         self._drivetrain.stop()
         self._drivetrain.hold_current_angles()   # do not swing the wheels back to their old targets
+        self._heading_hold.reset()
         for limiter in self._limiters:
             limiter.reset()
 
@@ -295,6 +299,7 @@ class Robot:
             log.info("Enabled")
             self._brake_until = -math.inf
             self._drivetrain.hold_current_angles()
+            self._heading_hold.reset()
             for limiter in self._limiters:
                 limiter.reset()
             self._mode = Mode.DRIVE
@@ -332,6 +337,7 @@ class Robot:
             return
         log.info("Motor check done: %s", self._check.summary())
         self._drivetrain.hold_current_angles()
+        self._heading_hold.reset()
         for limiter in self._limiters:
             limiter.reset()
         self._mode = Mode.DRIVE
@@ -435,6 +441,7 @@ class Robot:
                 self._hardware.reconfigure(merged)  # the simulator's wheel speed follows max_speed_mps
         for limiter in self._limiters:
             limiter.rate_per_s = merged["tuning"]["accel_limit"]
+        self._heading_hold.kp = merged["tuning"]["heading_hold_kp"]
 
         self._hardware.apply_tuning(merged)
         self.config = merged

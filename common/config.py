@@ -83,6 +83,9 @@ TUNING_FIELDS = (
                 "Measured wheel speed at 100% drive. Full stick maps to this."),
     TuningField("max_turn_dps", "Max turn rate", 30.0, 1440.0, 360.0, "°/s", 1.0,
                 "Full turn stick spins the robot this fast, or as fast as the wheels allow if that is less."),
+    TuningField("heading_hold_kp", "Heading hold", 0.0, 0.1, 0.0, "/°", 0.001,
+                "While driving without turning, the gyro holds the robot's heading: turn command per degree "
+                "off. Cancels the slow turn from wheels that don't push alike. Needs the IMU. 0: off."),
     TuningField("accel_limit", "Acceleration limit", 0.5, 20.0, 4.0, "/s", 0.1,
                 "How fast commands may change, in full-scale per second."),
     TuningField("forward_start", "Forward power start", 0.0, 0.95, 0.0, "", 0.01,
@@ -96,6 +99,9 @@ TUNING_FIELDS = (
     TuningField("motor_ramp", "Motor soft start", 0.0, 50.0, 5.0, "/s", 0.5,
                 "How fast a motor's power may rise (full scale per second), so it spins up instead of tripping "
                 "the H-bridge's 4.2 A cut-out. 0 turns it off."),
+    TuningField("ramp_from_start", "Soft start from band start", 0.0, 1.0, 0.0, "", 1.0,
+                "1: the soft start begins at each motor's power band start instead of 0, so motors react at "
+                "once (the start power never tripped the H-bridge in the ramp tests). 0: ramp from 0."),
     TuningField("burst_below", "Burst mode below", 0.0, 0.5, 0.0, "", 0.01,
                 "Commands smaller than this run the motor in short bursts at this command's power instead of "
                 "continuously, so wheels can move slower than the motors' smallest steady speed. 0: off."),

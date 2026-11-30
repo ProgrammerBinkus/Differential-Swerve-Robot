@@ -12,7 +12,12 @@ measures, per wheel:
 * settle: time until the wheel is within 3 degrees of its target and stays there
 * error: the average angle error over the last 0.5 s of the move (accuracy)
 * wobble: how much the angle moves about over that last 0.5 s (hunting)
-* overshoot: how far it swung past the target
+* overshoot: the largest error after the wheel first reached its target (swinging past, bouncing back)
+
+and, for the whole robot on every move that doesn't ask it to turn:
+
+* drift: how fast the robot turned anyway over the last second of the move (deg/s), as unequal
+  wheels make it do. The heading hold (tuning heading_hold_kp) is there to cancel this.
 
 Each run is repeated with several random seeds (start angles and encoder noise differ), and the
 summary is the average over every wheel, move and seed. Lower is better everywhere.
@@ -33,6 +38,7 @@ from common.config import TUNING_BY_KEY, default_config, validate_config
 from robot.hardware import open_hardware
 from robot.hardware.sim_profile import robot_like_config
 from robot.swerve.drivetrain import Drivetrain
+from robot.swerve.heading_hold import HeadingHold
 from robot.swerve.mixing import RateLimiter
 
 DT = 0.005
@@ -78,24 +84,36 @@ def run_course(config: dict[str, Any], realistic: bool, seed: int) -> list[dict[
         hardware.apply_tuning(config)
         drivetrain = Drivetrain.from_config(hardware, config)
         limiters = [RateLimiter(config["tuning"]["accel_limit"]) for _ in range(3)]
-        hardware.step(DT)
+        hold = HeadingHold(config["tuning"]["heading_hold_kp"])
+        for _ in range(int(2.0 / DT)):            # stand still while the gyro calibrates
+            clock.now += DT
+            hardware.step(DT)
+            hardware.imu.update(DT)
         drivetrain.read_sensors()
         drivetrain.hold_current_angles()
         results = []
         for vx, vy, omega, seconds in COURSE:
             steps = int(seconds / DT)
             history: dict[str, list[tuple[float, float]]] = {m.name: [] for m in drivetrain.modules}
+            heading_at_1s = None
             for step in range(steps):
                 clock.now += DT
                 hardware.step(DT)
+                hardware.imu.update(DT)
                 drivetrain.read_sensors()
-                cmd = [lim.calculate(v, DT) for lim, v in zip(limiters, (vx, vy, omega))]
-                drivetrain.drive(*cmd)
+                cvx, cvy, comega = (lim.calculate(v, DT) for lim, v in zip(limiters, (vx, vy, omega)))
+                comega = hold.update(cvx, cvy, comega, hardware.imu.heading_deg, DT)
+                drivetrain.drive(cvx, cvy, comega)
+                if step == steps - int(1.0 / DT):
+                    heading_at_1s = plant.chassis_heading_rad
                 for module in drivetrain.modules:
                     if module.target_rad is not None:
                         history[module.name].append((step * DT, module.angle_rad, module.target_rad))
+            drift = None
+            if omega == 0.0 and heading_at_1s is not None:
+                drift = abs(math.degrees(plant.chassis_heading_rad - heading_at_1s))   # over 1 s: deg/s
             for name, rows in history.items():
-                results.append(_score(rows, seconds))
+                results.append({**_score(rows, seconds), "drift_dps": drift})
         return results
     finally:
         motor_module.time.monotonic = real_monotonic
@@ -112,20 +130,22 @@ def _score(rows: list[tuple[float, float, float]], seconds: float) -> dict[str, 
     tail = [(a, err) for (t, a, _), (_, err) in zip(rows, errors) if t >= seconds - 0.5]
     tail_errors = [err for _, err in tail]
     tail_angles = [math.degrees(a) for a, _ in tail]
-    # Overshoot: the furthest the wheel went past the target line, on the far side from where it started.
-    start_side = math.copysign(1.0, math.remainder(rows[0][1] - final_target, math.pi) or 1.0)
-    past = [-start_side * math.degrees(math.remainder(a - final_target, math.pi)) for _, a, _ in rows]
+    # Overshoot: the largest error after the wheel first reaches the target (swinging past or bouncing back).
+    reached = next((i for i, (_, err) in enumerate(errors) if err <= SETTLE_DEG), None)
+    overshoot = 0.0 if reached is None else max(err for _, err in errors[reached:])
     return {
         "settle_s": settle,
         "error_deg": statistics.fmean(tail_errors),
         "wobble_deg": max(tail_angles) - min(tail_angles),
-        "overshoot_deg": max(0.0, max(past)),
+        "overshoot_deg": overshoot,
     }
 
 
 def summarize(results: list[dict[str, float]]) -> dict[str, float]:
-    keys = results[0].keys()
+    keys = [k for k in results[0] if k != "drift_dps"]
     summary = {k: statistics.fmean(r[k] for r in results) for k in keys}
+    drifts = [r["drift_dps"] for r in results if r["drift_dps"] is not None]
+    summary["drift_dps"] = statistics.fmean(drifts) if drifts else 0.0
     summary["worst_error_deg"] = max(r["error_deg"] for r in results)
     summary["unsettled_pct"] = 100.0 * sum(r["settle_s"] >= 1.49 for r in results) / len(results)
     return summary
@@ -141,7 +161,8 @@ def evaluate(config: dict[str, Any], realistic: bool, seeds: int) -> dict[str, f
 def format_summary(summary: dict[str, float]) -> str:
     return (f"settle {summary['settle_s']:.2f} s   error {summary['error_deg']:.1f} deg "
             f"(worst {summary['worst_error_deg']:.1f})   wobble {summary['wobble_deg']:.1f} deg   "
-            f"overshoot {summary['overshoot_deg']:.1f} deg   never settled {summary['unsettled_pct']:.0f}%")
+            f"overshoot {summary['overshoot_deg']:.1f} deg   never settled {summary['unsettled_pct']:.0f}%   "
+            f"drift {summary['drift_dps']:.1f} deg/s")
 
 
 def main(argv: list[str] | None = None) -> int:

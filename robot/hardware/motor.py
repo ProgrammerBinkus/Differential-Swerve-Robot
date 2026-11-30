@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
 from typing import Any, Protocol
 
@@ -21,7 +22,8 @@ class MotorOutput(Protocol):
     braking: bool
 
     def configure(self, forward_band: tuple[float, float], reverse_band: tuple[float, float],
-                  ramp_per_s: float | None, burst_below: float = 0.0, burst_period_s: float = 0.04) -> None: ...
+                  ramp_per_s: float | None, burst_below: float = 0.0, burst_period_s: float = 0.04,
+                  ramp_from_start: bool = False) -> None: ...
     def set(self, command: float) -> None: ...
     def set_raw(self, duty: float) -> None: ...   # signed duty, no band and no ramp (manual test)
     def stop(self) -> None: ...   # coast
@@ -75,6 +77,9 @@ class HBridgeChannel:
       band's start, which the ramp tests showed never trips the H-bridge. All
       channels burst in step (one shared clock), so a module's two motors
       always push together.
+    * ``ramp_from_start`` starts the soft start at the band's start rather
+      than at zero, so a motor reacts at once instead of spending ~0.1 s
+      climbing through power that doesn't move it.
     """
 
     def __init__(self, name: str, pwm, direction) -> None:
@@ -90,16 +95,19 @@ class HBridgeChannel:
         self.ramp_per_s = None        # None: no ramp, power changes at once
         self.burst_below = 0.0        # 0: burst mode off
         self.burst_period_s = 0.04
+        self.ramp_from_start = False   # True: the soft start begins at the band's start, not at zero
         self._applied = 0.0           # the command actually on the pins, after scaling and ramping
         self._last_set = None
 
     def configure(self, forward_band: tuple[float, float], reverse_band: tuple[float, float],
-                  ramp_per_s: float | None, burst_below: float = 0.0, burst_period_s: float = 0.04) -> None:
+                  ramp_per_s: float | None, burst_below: float = 0.0, burst_period_s: float = 0.04,
+                  ramp_from_start: bool = False) -> None:
         self.forward_band = forward_band
         self.reverse_band = reverse_band
         self.ramp_per_s = ramp_per_s
         self.burst_below = burst_below
         self.burst_period_s = burst_period_s
+        self.ramp_from_start = ramp_from_start
 
     def _burst(self, command: float, now: float) -> float | None:
         """The power for a command in burst mode, or ``None`` if burst mode doesn't apply to it."""
@@ -189,6 +197,12 @@ class HBridgeChannel:
         if self.ramp_per_s is None or abs(target) <= abs(applied):
             applied = target                   # less power (or no ramp): at once
         else:
+            if self.ramp_from_start:
+                # The band's start is the power where the motor first turns; the ramp tests climbed
+                # through it without tripping, so jump straight there and only ramp above it.
+                start = (self.forward_band if target > 0.0 else self.reverse_band)[0]
+                if abs(applied) < start:
+                    applied = math.copysign(min(start, abs(target)), target)
             step = min(self.ramp_per_s * dt, abs(target) - abs(applied))
             applied += step if target > 0.0 else -step
         self._applied = applied
@@ -262,7 +276,8 @@ class SimMotorOutput:
         self.braking = False
 
     def configure(self, forward_band: tuple[float, float], reverse_band: tuple[float, float],
-                  ramp_per_s: float | None, burst_below: float = 0.0, burst_period_s: float = 0.04) -> None:
+                  ramp_per_s: float | None, burst_below: float = 0.0, burst_period_s: float = 0.04,
+                  ramp_from_start: bool = False) -> None:
         pass  # the simulated motors are ideal: equally strong both ways, no overcurrent trip
 
     def set(self, command: float) -> None:

@@ -144,3 +144,24 @@ def test_burst_mode_leaves_bigger_commands_and_off_alone(monkeypatch):
     motor.configure(forward_band=(0.0, 1.0), reverse_band=(0.0, 1.0), ramp_per_s=None)
     motor.set(0.05)
     assert motor.applied == 0.05               # burst mode off by default
+
+
+def test_soft_start_can_begin_at_the_band_start(monkeypatch):
+    import robot.hardware.motor as motor_module
+    now = [0.0]
+    monkeypatch.setattr(motor_module.time, "monotonic", lambda: now[0])
+    motor, pwm, pin = channel()
+    motor.configure(forward_band=(0.6, 0.8), reverse_band=(0.2, 0.4), ramp_per_s=5.0)
+    motor.set(0.0)
+    now[0] = 0.005
+    motor.set(1.0)
+    assert round(motor.applied, 6) == 0.025                   # default: ramps up from zero
+    motor.stop()
+    motor.configure(forward_band=(0.6, 0.8), reverse_band=(0.2, 0.4), ramp_per_s=5.0, ramp_from_start=True)
+    now[0] = 0.010
+    motor.set(1.0)
+    assert round(motor.applied, 6) == 0.625                   # jumps to the 0.6 start, then ramps
+    motor.stop()
+    now[0] = 0.015
+    motor.set(-0.1)
+    assert round(motor.applied, 6) == -0.22                   # a target below the ramp step: reached at once

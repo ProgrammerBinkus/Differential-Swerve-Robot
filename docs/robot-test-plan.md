@@ -1,0 +1,85 @@
+# Robot test plan: steering and driving fixes
+
+Everything here was prepared while the robot was away, and has only been tried on the Real-motor sim
+(`python -m tools.sim_steering`), a model fitted to the bench tests. The robot has the final say. Every
+fix is **off by default**, so the robot behaves exactly as before until a setting is changed, and each
+one can be switched back off on the Tuning tab.
+
+## Before you start
+
+1. Lift the robot so **all four wheels are off the ground**.
+2. Turn on the **Pi first**, then the **battery**. Fit the Wi-Fi antenna.
+3. Copy the new code to the Pi (the new driver station can't save tuning to the old code):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File pi_setup\sync.ps1
+   ```
+   It restarts the robot program; nothing moves.
+4. Open the driver station, pick **Robot**, and check all four wheels show an angle.
+5. Write down the current Tuning tab values (or screenshot it), so you can go back.
+
+## What the sim predicts
+
+Scores from `python -m tools.sim_steering --seeds 6` (lower is better everywhere):
+
+| Settings | Settle | Error | Wobble | Overshoot | Never settled | Drift when driving straight |
+|---|---|---|---|---|---|---|
+| Robot's current tuning (kP 1.1, limit 0.4) | 1.38 s | 14.5° | 11.1° | 26.8° | 78% | ~20°/s |
+| + new PID (kP 4, kI 5, kD 0.25, limit 0.5, kI zone 10°) | 1.04 s | 2.0° | 5.9° | 6.3° | 21% | ~20°/s |
+| + burst mode (0.15, 40 ms) | 0.70 s | 1.3° | 3.8° | 6.2° | 4% | ~20°/s |
+| + soft start from band start | 0.71 s | 1.6° | 1.8° | 4.8° | 4% | 20°/s |
+| + heading hold 0.03 | 0.96 s | 3.1° | 5.1° | 8.2° | 9% | 2.8°/s |
+
+The heading hold trades a little wheel accuracy (the wheels keep shifting slightly to correct the
+heading) for driving straight.
+
+## Step 1: How slowly can a wheel steer? (about 5 minutes per wheel)
+
+On the Pi (or ask Claude to run it over SSH):
+```bash
+cd ~/robot && venv/bin/python -m tools.slow_steer FL
+venv/bin/python -m tools.slow_steer FL --freqs 20000 --burst 0.15,40
+```
+The first run tries PWM frequencies of 20 kHz, 2 kHz, 500, 200 and 100 Hz. The second tries burst mode
+at the normal 20 kHz. Results print and save to `~/slow_steer.json`. Look for the setting where:
+- the wheel moves at the **smallest** command, and **slowly** (tens of °/s, not hundreds)
+- the speed **rises steadily** as the command grows (the tool says "steady" or "UNEVEN")
+
+If a low frequency wins, set `pwm_frequency_hz` in the Pi's `robot_config.json` to it (Claude can do
+this) and restart the robot program. The power bands were measured at 20 kHz, so a new frequency may
+need new bands (`tools.tune_wheels`) before step 2.
+
+## Step 2: The new steering tuning (wheels still in the air)
+
+On the Tuning tab, change one thing at a time and watch the **Steering** tab's graphs while steering
+with the stick in different directions:
+
+1. **Steer kP 4, kD 0.25, output limit 0.5.** Wheels should snap to new angles with little overshoot.
+   If a wheel shakes or buzzes, lower kP (try 3) or raise kD a little.
+2. **Steer kI 5, kI zone 10°.** Wheels should pull the last few degrees onto target. If they overshoot
+   and swing back slowly, lower kI.
+3. **Soft start from band start 1.** Wheels should react sooner. Listen for humming: if a motor hums
+   where it didn't before, set it back to 0 (that motor's start power trips the board).
+4. **Burst mode below 0.15, burst period 40 ms.** Small corrections become pulses, so wheels should hold
+   their angle with less wobble. You may hear a faint ticking: that's the bursts. Try 0.25 if wobble remains.
+
+Each enabled stretch saves a trace on the Pi (`~/robot/traces/`). Tell Claude which settings were on
+when, and it can compare the traces with the sim.
+
+## Step 3: On the floor
+
+1. **Heading hold 0.02.** Drive straight forward, back and sideways without touching the turn stick.
+   The robot should keep facing the same way. Too high and it wiggles side to side: lower it.
+2. **Roll one direction only 1** (already in the code). Each wheel then only rolls with its motors in
+   reverse, the AT8236's strong direction, and turns 180° instead of rolling the other way. Needs both
+   of a wheel's motors inverted alike (FR and BR are; FL and BL aren't yet).
+
+## Going back
+
+Set any value back to what you wrote down (the off values are 0, except kP, kD and the limit). Nothing
+here changes the wiring or the motor mapping.
+
+## Not done (needs parts or a decision)
+
+- **Sense resistors:** replacing R1/R2 (0.015 Ω) with 0.1 Ω, 2 W, 2512 size gives a 3.3 A current limit
+  that holds the motor at that current instead of tripping and humming. See docs/orange-pi.md.
+- **Capacitors** (0.1 µF across M6 and M8's terminals) for the encoder noise.
