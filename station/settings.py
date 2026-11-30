@@ -20,7 +20,7 @@ SETTINGS_PATH = DATA_DIR / "settings.json"
 LEGACY_SETTINGS_PATH = Path(__file__).resolve().parent.parent / "station_settings.json"
 
 
-CONNECTIONS = ("robot", "simulator")
+CONNECTIONS = ("robot", "simulator", "realistic")   # realistic: the simulator with the real motors' troubles
 VIEWS = ("robot", "field")
 
 # Allowed range of each number, matching the sliders.
@@ -40,7 +40,7 @@ class StationSettings:
     turn_sensitivity: float = 60.0    # percent of max rotation at full right stick
     turn_deadzone: float = 8.0
     keyboard_control: bool = False    # drive with W A S D / arrows and J L
-    connection: str = "robot"         # "robot" or "simulator" (the built-in one)
+    connection: str = "robot"         # "robot", "simulator" or "realistic" (the built-in ones)
     view: str = "robot"               # drawing on the Drive tab: "robot" (electronics) or "field" (motion)
 
     @classmethod

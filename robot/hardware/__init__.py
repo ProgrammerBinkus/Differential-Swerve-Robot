@@ -91,14 +91,38 @@ class Hardware:
         self.imu.close()
 
 
-def open_hardware(config: dict[str, Any], simulate: bool) -> Hardware:
-    """Open every motor channel and encoder named in ``config``."""
+class _SimPin:
+    """Stands in for a PWM channel or direction GPIO: the realistic simulator's H-bridges drive nothing."""
+
+    duty_cycle = 0.0
+
+    def write(self, value: bool) -> None:
+        pass
+
+    def disable(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
+def open_hardware(config: dict[str, Any], simulate: bool, realistic: bool = False) -> Hardware:
+    """Open every motor channel and encoder named in ``config``.
+
+    ``realistic`` (simulator only) gives the simulated robot the real one's motor troubles: its
+    outputs run the real H-bridge logic (power bands, soft start) and the plant models the AT8236.
+    """
     if simulate:
-        outputs = {f"{hb}.{ch}": SimMotorOutput(f"{hb}.{ch}") for hb in HBRIDGE_IDS for ch in HBRIDGE_CHANNELS}
+        channels = [f"{hb}.{ch}" for hb in HBRIDGE_IDS for ch in HBRIDGE_CHANNELS]
+        outputs: dict[str, MotorOutput]
+        if realistic:
+            outputs = {name: HBridgeChannel(name, _SimPin(), _SimPin()) for name in channels}
+        else:
+            outputs = {name: SimMotorOutput(name) for name in channels}
         encoders = {encoder_id: SimEncoder() for encoder_id in ENCODER_IDS}
-        plant = SimPlant(outputs, encoders)
+        plant = SimPlant(outputs, encoders, realistic=realistic)
         plant.configure(config)
-        log.info("Using simulated hardware")
+        log.info("Using simulated hardware%s", " with the real robot's motor behaviour" if realistic else "")
         return Hardware(outputs, encoders, Imu(SimGyro(plant), config["imu"]["invert_yaw"]), plant)
 
     opened: list[Any] = []

@@ -68,7 +68,7 @@ class StationApp:
         root.geometry("1440x940")
         root.minsize(1200, 820)
 
-        self.simulator = LocalSimulator()
+        self.simulator = LocalSimulator(realistic=self._connection == "realistic")
         self.link = RobotLink(self._current_host())
         self.gamepad = Gamepad()
 
@@ -103,7 +103,7 @@ class StationApp:
         root.bind_all("<Escape>", lambda _event: self.root.focus_set())
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.terminal.write("station", "Driver station started.")
-        if self._connection == "simulator":
+        if self._simulated:
             self.terminal.write("station", self.simulator.start())
         self.terminal.write("station", f"Looking for {self._target_name()}.")
         self._tick_job = root.after(self.TICK_MS, self._tick)
@@ -136,7 +136,8 @@ class StationApp:
         block = TitleBlock(header)
         block.grid(row=0, column=1, sticky="se", padx=(16, 0), pady=(block_top, 0))
         self._connection_switch = Segmented(block.add_cell("Connection"),
-                                            (("simulator", "Simulator"), ("robot", "Robot")),
+                                            (("simulator", "Simulator"), ("realistic", "Real-motor sim"),
+                                             ("robot", "Robot")),
                                             self._connection, self._set_connection)
         self._connection_switch.pack(anchor="w", pady=(3, 0))
         self._robot_light = StatusLight(block.add_cell("Robot"), width_chars=27)
@@ -398,9 +399,16 @@ class StationApp:
         self.terminal.write("station", f"Looking for {self._target_name()}.")
 
     def _current_host(self) -> str:
-        return "localhost" if self._connection == "simulator" else self._robot_host
+        return "localhost" if self._simulated else self._robot_host
+
+    @property
+    def _simulated(self) -> bool:
+        """True in either Simulator mode (ideal or realistic motors)."""
+        return self._connection in ("simulator", "realistic")
 
     def _target_name(self) -> str:
+        if self._connection == "realistic":
+            return "the built-in realistic simulator"
         return "the built-in simulator" if self._connection == "simulator" else f"the robot at '{self._robot_host}'"
 
     def _set_connection(self, connection: str) -> None:
@@ -415,7 +423,8 @@ class StationApp:
         self._show_connection_widgets()
         self._telemetry = None
         self._robot_config = None   # the new target sends its own on connecting
-        if connection == "simulator":
+        if self._simulated:
+            self.simulator.set_realistic(connection == "realistic")
             self.terminal.write("station", self.simulator.start())
         else:
             self.simulator.stop()
@@ -429,7 +438,7 @@ class StationApp:
         one stopping on an error (it is restarted after a pause).
         """
         now = time.monotonic()
-        if self._connection != "simulator" or alive or self.simulator.running \
+        if not self._simulated or alive or self.simulator.running \
                 or now - self._simulator_checked_at < self.SIMULATOR_RETRY_S:
             return
         self._simulator_checked_at = now
@@ -513,11 +522,12 @@ class StationApp:
         control = self.link.control_connected
         ip = self.link.robot_ip or "?"
         if alive and control:
-            self._robot_light.set("ok", "Simulator" if self._connection == "simulator" else f"{self.link.host} ({ip})")
+            self._robot_light.set("ok", ("Real-motor sim" if self._connection == "realistic" else "Simulator")
+                                  if self._simulated else f"{self.link.host} ({ip})")
         elif alive or control:
             self._robot_light.set("warn", "Telemetry only" if alive else "No telemetry")
         else:
-            self._robot_light.set("error", "Starting simulator" if self._connection == "simulator"
+            self._robot_light.set("error", "Starting simulator" if self._simulated
                                   else f"Searching for {self.link.host}")
         if alive and not self._was_connected:
             self.terminal.write("station", "Receiving telemetry from the robot")

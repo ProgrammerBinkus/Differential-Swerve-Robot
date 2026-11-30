@@ -69,10 +69,10 @@ class Robot:
     BRAKE_HOLD_S = 15.0
 
     def __init__(self, config_path: Path, simulate: bool, udp_port: int = UDP_PORT,
-                 tcp_port: int = TCP_PORT) -> None:
+                 tcp_port: int = TCP_PORT, realistic: bool = False) -> None:
         self._store = ConfigStore(config_path)
         self.config = self._store.load()
-        self._hardware = open_hardware(self.config, simulate)
+        self._hardware = open_hardware(self.config, simulate, realistic=simulate and realistic)
         self._hardware.apply_tuning(self.config)
         self._receiver: CommandReceiver | None = None
         try:

@@ -3,6 +3,10 @@
 It is the robot program itself (``robot --sim``), run as a hidden child
 process that listens on localhost. It keeps its own config file in AppData,
 so its zero offsets, mapping and tuning never mix with the real robot's.
+
+The "realistic" simulator is the same program with ``--realistic``: its motors
+behave like the real robot's AT8236 boards. It has a config file of its own,
+which starts out with the real robot's mapping, power bands and tuning.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ from station.windows import IS_WINDOWS, LOG_DIR, ChildJob
 log = logging.getLogger(__name__)
 
 SIMULATOR_CONFIG_PATH = DATA_DIR / "simulator_config.json"
+REALISTIC_SIMULATOR_CONFIG_PATH = DATA_DIR / "simulator_realistic_config.json"
 SIMULATOR_LOG_PATH = LOG_DIR / "simulator.log"
 RUN_SIMULATOR_FLAG = "--run-simulator"   # the packaged app runs as the simulator when given this
 START_FAILED = "Could not start the built-in simulator"
@@ -41,10 +46,11 @@ def robot_ports_in_use() -> bool:
     return False
 
 
-def simulator_command(config_path: Path) -> list[str]:
+def simulator_command(config_path: Path, realistic: bool = False) -> list[str]:
+    extra = ["--realistic"] if realistic else []
     if getattr(sys, "frozen", False):
-        return [sys.executable, RUN_SIMULATOR_FLAG, "--config", str(config_path)]
-    return [sys.executable, str(_PROJECT_ROOT / "main.py"), "robot", "--sim", "--config", str(config_path)]
+        return [sys.executable, RUN_SIMULATOR_FLAG, "--config", str(config_path), *extra]
+    return [sys.executable, str(_PROJECT_ROOT / "main.py"), "robot", "--sim", "--config", str(config_path), *extra]
 
 
 class LocalSimulator:
@@ -52,11 +58,23 @@ class LocalSimulator:
 
     PORT_RELEASE_TIMEOUT_S = 0.5
 
-    def __init__(self, config_path: Path = SIMULATOR_CONFIG_PATH) -> None:
-        self._config_path = config_path
+    def __init__(self, config_path: Path = SIMULATOR_CONFIG_PATH, realistic: bool = False,
+                 realistic_config_path: Path = REALISTIC_SIMULATOR_CONFIG_PATH) -> None:
+        self._ideal_config_path = config_path
+        self._realistic_config_path = realistic_config_path
+        self.realistic = realistic
+        self._config_path = realistic_config_path if realistic else config_path
         self._process: Optional[subprocess.Popen] = None
         self._job: Optional[ChildJob] = None
         self._log_file: Optional[IO[bytes]] = None
+
+    def set_realistic(self, realistic: bool) -> None:
+        """Choose the ideal or the realistic simulator; a running one of the other kind is stopped."""
+        if realistic == self.realistic:
+            return
+        self.stop()
+        self.realistic = realistic
+        self._config_path = self._realistic_config_path if realistic else self._ideal_config_path
 
     @property
     def running(self) -> bool:
@@ -64,8 +82,9 @@ class LocalSimulator:
 
     def start(self) -> str:
         """Start the simulator unless one is already running. Returns a message for the terminal."""
+        kind = "realistic simulator" if self.realistic else "simulator"
         if self.running:
-            return "Built-in simulator already running"
+            return f"Built-in {kind} already running"
         if robot_ports_in_use():
             return "Using the simulator already running on this computer"
         try:
@@ -73,7 +92,7 @@ class LocalSimulator:
             SIMULATOR_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
             self._log_file = open(SIMULATOR_LOG_PATH, "ab")
             self._process = subprocess.Popen(
-                simulator_command(self._config_path), cwd=str(_PROJECT_ROOT), stdin=subprocess.DEVNULL,
+                simulator_command(self._config_path, self.realistic), cwd=str(_PROJECT_ROOT), stdin=subprocess.DEVNULL,
                 stdout=self._log_file, stderr=subprocess.STDOUT,
                 creationflags=_CREATE_NO_WINDOW if IS_WINDOWS else 0,
             )
@@ -82,8 +101,8 @@ class LocalSimulator:
             self._cleanup()
             return f"{START_FAILED}: {exc}"
         self._job = ChildJob(int(self._process._handle)) if IS_WINDOWS else None
-        log.info("Started the simulator (pid %d)", self._process.pid)
-        return "Starting the built-in simulator"
+        log.info("Started the %s (pid %d)", kind, self._process.pid)
+        return f"Starting the built-in {kind}"
 
     def check(self) -> Optional[str]:
         """A message if the simulator stopped on its own since the last check, else ``None``."""

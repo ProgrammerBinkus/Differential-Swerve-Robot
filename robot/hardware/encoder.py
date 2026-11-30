@@ -51,10 +51,14 @@ class SimEncoder:
     def __init__(self, raw: int = 0) -> None:
         self.raw = raw
         self.fail = False  # tests set this to simulate a broken I2C link
+        self.glitch: int | None = None  # returned once instead of the real reading (a corrupted transfer)
 
     def read_raw(self) -> int:
         if self.fail:
             raise OSError("simulated I2C failure")
+        if self.glitch is not None:
+            value, self.glitch = self.glitch, None
+            return value
         return self.raw
 
     def close(self) -> None:

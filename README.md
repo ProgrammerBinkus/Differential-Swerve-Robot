@@ -101,6 +101,15 @@ so nothing mixes with the real robot's. If a simulator is already running on the
 started by hand with `main.py robot --sim`, or the **Simulator + driver station** launch configuration),
 Simulator mode just uses that one.
 
+**Real-motor sim** (the middle option) is the same simulator with motors that behave like the robot's
+AT8236 boards (`main.py robot --sim --realistic`): each motor only moves inside its own duty band,
+forward is much weaker than reverse, too much duty trips the board into a hum, a stopped wheel needs a
+firm push to start steering, and while M6 or M8 run their noise now and then drops encoder readings.
+The numbers come from the bench tests (`robot/hardware/sim_profile.py`). Its settings live in
+`simulator_realistic_config.json` and start out as a copy of the robot's mapping, power bands and
+tuning, so steering changes can be tried on the laptop against something that misbehaves like the
+real thing before they go to the Pi.
+
 `main.py station --host <address>` connects to a robot at that address for one session; pressing
 Connect saves an address for next time.
 
