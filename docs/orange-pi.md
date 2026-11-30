@@ -111,20 +111,15 @@ boots to a text console. On a freshly flashed card the fix isn't there yet, so u
    PWM pulses, reverse keeps it flowing, so reverse pushes much harder at the same duty and forward does
    little below ~60%. The Tuning tab's power bands map each direction onto the duty range where it
    works; on the AT8236 boards that's about 60-78% forward and 15-40% reverse (from a slow ramp test),
-   and above that the board's ~2 A current limit stalls the motor. Boards with more current headroom
-   go back to 0-100%.
+   and above that the board's ~2 A current limit stalls the motor.
 5. **Stiff mechanics.** One motor turning a module with its partner braked has to overcome all of the
    module's friction: a module that's stiff by hand won't move in the motor check.
 
 ### Where the motors stood on 2026-11-25
 
-The AT8236 boards are too small for these motors (their ~2 A limit against an ~8 A stall), so they're
-being replaced by ZK-BM1 dual 10 A boards. Those use the same PWM-on-IN1, direction-on-IN2 wiring and
-pull their inputs low when undriven (safe while the Pi boots); they need PWM at 2 kHz or less
-(`pwm_frequency_hz`), the power bands back at 0-1, and a software stall cut-off, since they don't list
-any current protection.
-
-Until then the Pi's `robot_config.json` holds what the bench tests found (a backup in case the card dies):
+The AT8236 boards are small for these motors (their ~2 A limit against an ~8 A stall), so each motor
+only works inside a narrow duty band. The Pi's `robot_config.json` holds what the bench tests found
+(a backup in case the card dies):
 
 - **Motors:** HB1-HB3 have A and B swapped against the wiring sheet: M1 HB1.B, M2 HB1.A, M3 HB2.B,
   M4 HB2.A, M5 HB3.B, M6 HB3.A, M7 HB4.A, M8 HB4.B.
