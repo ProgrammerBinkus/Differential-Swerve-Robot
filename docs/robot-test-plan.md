@@ -92,6 +92,20 @@ these as values to try, not a sure win.
    that into `steer_twist` in the Pi's `robot_config.json` (Claude can do it). Values near the ±1 limit
    mean something is wrong with that wheel (wiring, a seized module), not a twist to keep.
 
+## Step 5: Hold through dropouts (wheels in the air, then the floor)
+
+When M6 or M8's noise locks an encoder's bus (up to ~0.7 s), that wheel has no angle. Today it coasts,
+so the push that held it against its motors' twist switches off and it drifts, then has to catch up.
+**Hold through dropouts 1** keeps a wheel's drive and its average holding push instead, but only if it was
+settled within 5° of a target that hasn't moved; any other wheel still coasts. It never steers on the
+stale angle. Use it with **steer output limit 0.7**, so a wheel with a weak motor (BL with M8) has push to
+spare. On the sim this cut BL's spread driving sideways from 12° to about 2°, and on the full course the
+worst error from 10.3° to 7.9° and unsettled moves from 7% to 1%.
+
+The sim's dropouts are guessed in rate and in which wheel they hit. Before trusting this step, ask Claude
+to count each wheel's dropouts in the traces from steps 2 to 4 (the `_stale` columns), so the sim can be
+fitted to the real rate.
+
 ## Going back
 
 Set any value back to what you wrote down (the off values are 0, except kP, kD and the limit). Nothing

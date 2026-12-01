@@ -70,6 +70,10 @@ class DiffSwerveModule:
         # Twist feedforward: steering push per unit of drive that cancels this wheel's two motors pushing
         # unequally, [rolling forward, rolling backward]. Starts from config steer_twist; learned while driving.
         self.twist = [0.0, 0.0]
+        # Dropout hold: the average steering push of the last ~0.2 s (what was holding the wheel at its
+        # angle), kept on while the encoder has no fresh reading.
+        self._hold_steer = 0.0
+        self._settled = False   # the wheel was within HOLD_MAX_ERROR of its target on the last good reading
         self._period_s = period_s
 
         self.raw: Optional[int] = None
@@ -103,6 +107,7 @@ class DiffSwerveModule:
         self._kp = tuning["steer_kp"]
         self._kp_rolling = tuning["steer_kp_rolling"]
         self._twist_rate = tuning["twist_learn_rate"]
+        self._dropout_hold = tuning["dropout_hold"] >= 0.5
         izone = tuning["steer_izone_deg"]
         self._pid.setIZone(math.radians(izone) if izone > 0.0 else math.inf)
         self._steer_limit = tuning["steer_limit"]
@@ -156,9 +161,13 @@ class DiffSwerveModule:
 
     # -------------------------------------------------------------- planning
 
+    HOLD_AVERAGE_S = 0.2                    # the steering push averaged for the dropout hold
+    HOLD_MAX_ERROR_RAD = math.radians(5.0)  # only a wheel this close to a target that hasn't moved is held
+
     def plan(self, desired: SwerveModuleState, max_speed_mps: float) -> tuple[float, float]:
         """(drive, steer) toward a wanted state. ``desired`` is modified in place."""
-        if not self.ready or self.stale:
+        holding = self.ready and self.stale and self._dropout_hold
+        if not self.ready or (self.stale and not holding):
             return 0.0, 0.0
         current = Rotation2d(self.angle_rad)
         if abs(desired.speed) <= self._hold_threshold * max_speed_mps:
@@ -175,7 +184,16 @@ class DiffSwerveModule:
             desired.speed *= max(0.0, math.cos(_wrap(desired.angle.radians() - current.radians())))
             self._target_rad = desired.angle.radians()
             drive = desired.speed / max_speed_mps
+        if holding:
+            # No fresh angle: never steer on the stale one (that keeps turning the wheel past its target).
+            # A wheel that was settled, with a target that hasn't moved, keeps the push that was holding it
+            # there rather than coasting off under its motors' twist; any other wheel coasts as before.
+            if not self._settled or abs(_wrap(self._target_rad - self.angle_rad)) > self.HOLD_MAX_ERROR_RAD:
+                return 0.0, 0.0
+            return drive - self._coupling * self._hold_steer, self._hold_steer
         steer = self._steer_toward(self._target_rad, drive)
+        self._settled = abs(_wrap(self._target_rad - self.angle_rad)) <= self.HOLD_MAX_ERROR_RAD
+        self._hold_steer += (steer - self._hold_steer) * min(1.0, self._period_s / self.HOLD_AVERAGE_S)
         return drive - self._coupling * steer, steer
 
     def plan_home(self) -> tuple[float, float]:
@@ -229,6 +247,7 @@ class DiffSwerveModule:
         self._motor_a.stop()
         self._motor_b.stop()
         self._pid.reset()
+        self._hold_steer = 0.0
 
     def brake(self) -> None:
         """Brake both motors: the wheel slows down and the steering angle stays where it is."""
@@ -236,6 +255,7 @@ class DiffSwerveModule:
         self._motor_a.brake()
         self._motor_b.brake()
         self._pid.reset()
+        self._hold_steer = 0.0
 
     def run_one_motor(self, slot: str, command: float) -> None:
         """Drive motor ``slot`` ("a" or "b") alone, the other braked (the motor check).
@@ -253,12 +273,14 @@ class DiffSwerveModule:
         if self._tracker.initialized:
             self._target_rad = self.angle_rad
         self._pid.reset()
+        self._hold_steer = 0.0
 
     def rezero(self) -> int:
         """Make the current position zero. Returns the new encoder offset."""
         offset = self._tracker.zero_here()
         self._target_rad = 0.0
         self._pid.reset()
+        self._hold_steer = 0.0
         return offset
 
     def trace_row(self) -> list[Any]:

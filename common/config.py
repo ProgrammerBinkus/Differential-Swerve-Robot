@@ -81,6 +81,9 @@ TUNING_FIELDS = (
     TuningField("twist_learn_rate", "Twist learning rate", 0.0, 2.0, 0.0, "/s", 0.05,
                 "While driving, each wheel learns the steady steering push that cancels its two motors pushing "
                 "unequally (its twist), and applies it up front. Learned values show in the log on disable. 0: off."),
+    TuningField("dropout_hold", "Hold through dropouts", 0.0, 1.0, 0.0, "", 1.0,
+                "1: while a wheel's encoder has no fresh reading, keep its drive and the steering push that was "
+                "holding its angle, instead of letting it coast off. It never steers on the stale angle. 0: coast."),
     TuningField("steer_limit", "Steer output limit", 0.05, 1.0, 0.5, "", 0.01,
                 "Largest steer command. Also caps steering speed so encoder wraps are never missed."),
     TuningField("steer_coupling", "Steer-to-drive coupling", -0.5, 0.5, 0.0, "", 0.005,

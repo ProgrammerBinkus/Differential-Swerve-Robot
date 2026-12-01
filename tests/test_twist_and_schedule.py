@@ -78,3 +78,25 @@ def test_learning_cancels_a_wheels_twist_on_the_realistic_sim(monkeypatch):
     config["tuning"]["twist_learn_rate"] = 1.0
     results = tool.run_course(config, realistic=True, seed=1, laps=3)
     assert len(results) == 3 * 4                       # only the last lap is scored
+
+
+def test_dropout_hold_keeps_a_settled_wheels_push_and_never_steers_on_a_stale_angle():
+    from wpimath.geometry import Rotation2d
+    from wpimath.kinematics import SwerveModuleState
+    config, hardware, drivetrain = rig(dropout_hold=1.0)
+    module = drivetrain.modules[0]
+    encoder = hardware.encoders[config["modules"]["FL"]["encoder"]]
+    angle = module.angle_rad
+    for _ in range(100):                                    # settled on target, holding with some push
+        module._hold_steer = 0.2
+        drive, steer = module.plan(SwerveModuleState(0.5, Rotation2d(angle)), 1.0)
+    module._hold_steer = 0.2
+    encoder.fail = True
+    module.read_sensor()                                    # a dropout
+    drive, steer = module.plan(SwerveModuleState(0.5, Rotation2d(angle)), 1.0)
+    assert steer == 0.2 and drive == pytest.approx(0.5)     # keeps the holding push and follows the driver
+    drive, steer = module.plan(SwerveModuleState(0.5, Rotation2d(angle + math.radians(30))), 1.0)
+    assert (drive, steer) == (0.0, 0.0)                     # target moved: coast, never steer blind
+    config["tuning"]["dropout_hold"] = 0.0
+    module.apply_tuning(config["tuning"])
+    assert module.plan(SwerveModuleState(0.5, Rotation2d(angle)), 1.0) == (0.0, 0.0)   # off: coast as before
