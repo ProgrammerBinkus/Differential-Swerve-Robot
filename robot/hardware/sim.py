@@ -22,6 +22,8 @@ class _ModuleState:
     angle_rad: float
     zero_raw: int
     rate_rad_s: float = 0.0
+    steer: float = 0.0   # realistic mode: steering speed, as a share of what full motor speed gives
+    roll: float = 0.0    # realistic mode: wheel rolling speed, as a share of top speed
 
 
 @dataclass
@@ -54,11 +56,21 @@ class SimPlant:
     ``realistic=True`` makes the motors behave like the real robot's
     (:mod:`robot.hardware.sim_profile`): each motor only turns inside its own
     duty band, forward is weaker than reverse, too much duty trips the
-    H-bridge into a hum, a stopped wheel needs a firm push before it starts
-    steering (friction), and while M6 or M8 are powered their electrical noise
+    H-bridge into a hum, and while M6 or M8 are powered their electrical noise
     now and then locks an encoder's bus or corrupts a reading. The motor
     outputs must then run the real H-bridge logic (power bands and soft
     start), so the plant sees the duty actually on the pins.
+
+    Realistic mode also models a module as two motors pushing on one
+    differential rather than each motor simply running at its own speed. Each
+    motor's push is its free-running speed less its actual speed (a DC motor's
+    torque falls as it speeds up), so a stronger motor drags a weaker one along
+    rather than leaving it behind. The wheels are on the floor: tyre scrub
+    resists steering (a stopped wheel needs ``SCRUB_STATIC`` of net push to
+    start turning, and a turning one is slowed in proportion to its speed), so
+    two slightly unequal motors only twist a wheel slowly, which the steering
+    loop can hold. A coasting motor (both inputs low) pushes nothing; a
+    braked one resists being turned.
     """
 
     STEER_RATE_AT_FULL_RAD_S = TAU * 3.0
@@ -67,7 +79,12 @@ class SimPlant:
     # about twice as fast per unit of motor speed, and react more slowly.
     REAL_STEER_RATE_AT_FULL_RAD_S = TAU * 6.0
     REAL_RESPONSE_TIME_S = 0.1
-    STEER_STICTION = 0.03         # steering share of motor speed below which a stopped wheel stays put
+    STEER_INERTIA_S = 0.1         # how long a module takes to reach a new steering speed
+    ROLL_INERTIA_S = 0.15         # ... and a wheel a new rolling speed
+    SCRUB_STATIC = 0.06           # net steering push a stopped wheel on the floor needs before it turns
+    SCRUB_VISCOUS = 1.0           # tyre scrub on a turning wheel, in proportion to its steering speed
+    ROLL_DRAG = 0.1               # rolling resistance
+    BRAKE = 2.0                   # how hard a braked motor resists being turned
     BUS_LOCK_PER_S = 0.5          # bus lock-ups a second per noisy motor that is powered
     BUS_LOCK_S = (0.2, 0.7)
     GLITCH_PER_S = 0.3            # corrupted readings a second per noisy motor that is powered
@@ -131,14 +148,16 @@ class SimPlant:
         blend = min(1.0, dt / response)
         wheels = []
         for w in self._wiring:
-            a = self._motor_speed(w.motor_a, w.out_a) * w.sign_a
-            b = self._motor_speed(w.motor_b, w.out_b) * w.sign_b
-            steer = (a - b) / 2.0
-            if self.realistic and abs(steer) < self.STEER_STICTION and abs(w.state.rate_rad_s) < 0.5:
-                steer = 0.0   # not enough push to get a stopped wheel turning
-            w.state.rate_rad_s += (steer * full_rate - w.state.rate_rad_s) * blend
+            if self.realistic:
+                roll = self._step_module(w, dt)
+                w.state.rate_rad_s = w.state.steer * full_rate
+            else:
+                a = self._motor_speed(w.motor_a, w.out_a) * w.sign_a
+                b = self._motor_speed(w.motor_b, w.out_b) * w.sign_b
+                w.state.rate_rad_s += ((a - b) / 2.0 * full_rate - w.state.rate_rad_s) * blend
+                roll = (a + b) / 2.0
             w.state.angle_rad += w.state.rate_rad_s * dt
-            wheels.append(SwerveModuleState((a + b) / 2.0 * self._max_speed_mps, Rotation2d(w.state.angle_rad)))
+            wheels.append(SwerveModuleState(roll * self._max_speed_mps, Rotation2d(w.state.angle_rad)))
         if self._kinematics is not None and len(wheels) == len(MODULE_NAMES):
             speeds = self._kinematics.toChassisSpeeds(tuple(wheels))
             self.chassis_vx_mps, self.chassis_vy_mps = speeds.vx, speeds.vy
@@ -147,6 +166,31 @@ class SimPlant:
         if self.realistic:
             self._make_noise(dt)
         self._write_encoders()
+
+    def _push(self, motor_id: str, output: MotorOutput, sign: float, speed: float) -> float:
+        """One motor's push on the differential (module frame) while turning at ``speed``."""
+        if output.braking:
+            return -self.BRAKE * speed
+        duty = self._on_pins(output)
+        if duty == 0.0:
+            return 0.0                                  # coasting: both inputs low, no current
+        return motor_speed(REAL_MOTORS[motor_id], duty) * sign - speed
+
+    def _step_module(self, w: _Wiring, dt: float) -> float:
+        """Advance one module's steering and rolling speeds; returns the rolling speed (share of top speed)."""
+        s = w.state
+        push_a = self._push(w.motor_a, w.out_a, w.sign_a, s.roll + s.steer)
+        push_b = self._push(w.motor_b, w.out_b, w.sign_b, s.roll - s.steer)
+        steer_push, roll_push = (push_a - push_b) / 2.0, (push_a + push_b) / 2.0
+        if s.steer == 0.0 and abs(steer_push) <= self.SCRUB_STATIC:
+            pass                                        # held by the tyre on the floor
+        else:
+            direction = math.copysign(1.0, s.steer if s.steer != 0.0 else steer_push)
+            net = steer_push - self.SCRUB_VISCOUS * s.steer - self.SCRUB_STATIC * direction
+            new = s.steer + net * dt / self.STEER_INERTIA_S
+            s.steer = 0.0 if new * direction < 0.0 else new   # scrub stops a wheel; it never reverses it
+        s.roll += (roll_push - self.ROLL_DRAG * s.roll) * dt / self.ROLL_INERTIA_S
+        return s.roll
 
     def _make_noise(self, dt: float) -> None:
         """While M6 or M8 is powered, now and then lock an encoder's bus or corrupt one reading."""

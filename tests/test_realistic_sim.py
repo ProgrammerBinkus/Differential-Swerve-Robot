@@ -23,7 +23,7 @@ def clock(monkeypatch):
     return now
 
 
-PROFILE = MotorProfile(DirectionProfile(0.6, 0.7, 0.5), DirectionProfile(0.2, 0.4, 1.0))
+PROFILE = MotorProfile(DirectionProfile(0.6, 0.7, 0.75, 0.5), DirectionProfile(0.2, 0.35, 0.4, 1.0))
 
 
 def test_no_movement_below_the_start_duty():
@@ -45,7 +45,53 @@ def test_more_duty_past_the_trip_point_is_slower():
 def test_every_real_motor_has_a_working_band():
     for profile in REAL_MOTORS.values():
         for side in (profile.forward, profile.reverse):
-            assert 0.0 < side.start < side.trip <= 1.0
+            assert 0.0 < side.start < side.full < side.trip <= 1.0
+
+
+def test_full_speed_holds_from_the_band_top_to_the_trip():
+    assert motor_speed(PROFILE, -0.35) == motor_speed(PROFILE, -0.39) == -1.0
+
+
+def test_sim_motors_follow_the_robots_own_bands():
+    """The truth comes from the robot's calibrated bands: a motor's start and full duty are its band's."""
+    m1 = REAL_MOTORS["M1"]
+    assert (m1.reverse.start, m1.reverse.full) == (0.21, 0.223)
+    assert m1.forward.strength == m1.reverse.strength          # the bands already allow for weak forward
+    assert REAL_MOTORS["M8"].forward.strength < REAL_MOTORS["M8"].reverse.strength
+
+
+def test_driving_straight_keeps_the_wheels_straight(monkeypatch):
+    """With the starting values, every wheel stays near 0 and the heading barely moves (the screenshot bug)."""
+    import math as m
+    import robot.hardware.motor as mm
+    from common.config import STARTING_TUNING
+    from robot.swerve.heading_hold import HeadingHold
+    now = [100.0]
+    monkeypatch.setattr(mm.time, "monotonic", lambda: now[0])
+    config = robot_like_config()
+    config["tuning"].update(STARTING_TUNING)
+    hardware = open_hardware(config, simulate=True, realistic=True)
+    for state in hardware._plant._states.values():
+        state.angle_rad = 0.0
+    hardware._plant.BUS_LOCK_PER_S = hardware._plant.GLITCH_PER_S = 0.0   # no noise: test the physics
+    hardware.apply_tuning(config)
+    drivetrain = Drivetrain.from_config(hardware, config)
+    hold = HeadingHold(config["tuning"]["heading_hold_kp"])
+    for _ in range(400):
+        now[0] += DT
+        hardware.step(DT)
+        hardware.imu.update(DT)
+    drivetrain.read_sensors()
+    drivetrain.hold_current_angles()
+    for _ in range(int(3.0 / DT)):
+        now[0] += DT
+        hardware.step(DT)
+        hardware.imu.update(DT)
+        drivetrain.read_sensors()
+        drivetrain.drive(0.5, 0.0, hold.update(0.5, 0.0, 0.0, hardware.imu.heading_deg, DT))
+    for module in drivetrain.modules:
+        assert abs(m.degrees(m.remainder(module.angle_rad, m.pi))) < 8.0
+    assert abs(m.degrees(hardware._plant.chassis_heading_rad)) < 5.0
 
 
 def test_robot_like_config_is_valid_and_matches_the_robot():

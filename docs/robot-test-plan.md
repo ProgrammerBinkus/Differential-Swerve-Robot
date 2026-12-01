@@ -19,18 +19,21 @@ one can be switched back off on the Tuning tab.
 
 ## What the sim predicts
 
-Scores from `python -m tools.sim_steering --seeds 6` (lower is better everywhere):
+Scores from `python -m tools.sim_steering --seeds 6 --laps 3` on the corrected sim of 2026-12-01 (motors
+follow the robot's own bands within ±10%, wheels on the floor with tyre scrub), each row adding one fix to
+the row above. Lower is better everywhere:
 
 | Settings | Settle | Error | Wobble | Overshoot | Never settled | Drift when driving straight |
 |---|---|---|---|---|---|---|
-| Robot's current tuning (kP 1.1, limit 0.4) | 1.38 s | 14.5° | 11.1° | 26.8° | 78% | ~20°/s |
-| + new PID (kP 4, kI 5, kD 0.25, limit 0.5, kI zone 10°) | 1.04 s | 2.0° | 5.9° | 6.3° | 21% | ~20°/s |
-| + burst mode (0.15, 40 ms) | 0.70 s | 1.3° | 3.8° | 6.2° | 4% | ~20°/s |
-| + soft start from band start | 0.71 s | 1.6° | 1.8° | 4.8° | 4% | 20°/s |
-| + heading hold 0.03 | 0.96 s | 3.1° | 5.1° | 8.2° | 9% | 2.8°/s |
+| Robot's current tuning (kP 1.1, limit 0.4) | 1.15 s | 4.8° | 2.0° | 12.7° | 64% | 11.0°/s |
+| + new PID (kP 4, kI 5, kD 0.25, limit 0.5, kI zone 10°) | 0.64 s | 1.2° | 3.1° | 4.2° | 13% | 14.0°/s |
+| + burst mode (0.2, 40 ms) | 0.48 s | 0.9° | 1.0° | 4.7° | 5% | 9.6°/s |
+| + soft start from band start | 0.37 s | 0.7° | 0.5° | 3.1° | 3% | 9.4°/s |
+| + heading hold 0.02 (the starting values) | 0.68 s | 1.9° | 2.7° | 5.2° | 5% | 3.5°/s |
+| + kP while rolling 1.5, twist learning 2 | 0.57 s | 1.2° | 2.1° | 4.9° | 1% | 2.5°/s |
 
-The heading hold trades a little wheel accuracy (the wheels keep shifting slightly to correct the
-heading) for driving straight.
+The heading hold trades some wheel accuracy (the wheels keep shifting slightly to correct the heading)
+for driving straight.
 
 ## Step 1: How slowly can a wheel steer? (about 5 minutes per wheel)
 
@@ -75,10 +78,10 @@ when, and it can compare the traces with the sim.
 
 ## Step 4: Steering gain while rolling, and twist learning (wheels in the air, then the floor)
 
-Both are off by default. On the Real-motor sim (3 laps of the course, 5 seeds, on top of the starting
-values) the pair below cut settle time from 0.94 s to 0.78 s, average error from 2.3° to 1.7°, the worst
-error from 17° to 9° and unsettled moves from 4% to 1%, with slightly more wobble (3.8° to 4.3°). The
-effect is modest and varied between runs, so treat these as values to try, not a sure win.
+Both are off by default. On the Real-motor sim, on top of the starting values, the pair below cut settle
+time from 0.68 s to 0.57 s, average error from 1.9° to 1.2°, wobble from 2.7° to 2.1°, unsettled moves from
+5% to 1% and straight-line drift from 3.5 to 2.5°/s (table above). The effect varied between runs, so treat
+these as values to try, not a sure win.
 
 1. **Steer kP while rolling 1.5.** kP grows to 1.5 × while a wheel rolls at half speed or more. The sim
    preferred *more* push while rolling, not less (0.5 was worst). If wheels shake while driving, lower it.
