@@ -64,7 +64,6 @@ class Robot:
     """
 
     HOMING_TIMEOUT_S = 4.0
-    TRACE_HZ = 50
     SHUTDOWN_HOMING_S = 2.5
     # Long enough to stop from full speed: with this gearing, braking is about twice as strong as
     # rolling resistance alone, so a robot at ~9 m/s takes roughly 10 s to stop on asphalt.
@@ -117,10 +116,10 @@ class Robot:
         self._brake_until = -math.inf   # braking after a disable lasts until this time
         self._check: MotorCheck | None = None   # the running or last motor check
         self._manual: dict[str, float] | None = None   # duties the Motors tab is running by hand
-        # The last minute of every enabled stretch, 50 times a second, saved to traces/ on disable.
-        self._trace: collections.deque[list[Any]] = collections.deque(maxlen=self.TRACE_HZ * 60)
+        # The last minute of every enabled stretch, every loop (so tools.replay_trace sees each burst-mode
+        # pulse), saved to traces/ on disable.
+        self._trace: collections.deque[list[Any]] = collections.deque(maxlen=self.config["loop_hz"] * 60)
         self._trace_dir = Path(config_path).parent / "traces"
-        self._trace_count = 0
         self._telemetry_seq = 0
         self._loop_ms = 0.0
         self._loop_ms_max = 0.0
@@ -220,8 +219,7 @@ class Robot:
             limiter.reset()
 
     def _record_trace(self, now: float) -> None:
-        self._trace_count += 1
-        if self._mode is Mode.DISABLED or self._trace_count % max(1, round(self.config["loop_hz"] / self.TRACE_HZ)):
+        if self._mode is Mode.DISABLED:
             return
         c = self._command
         row: list[Any] = [round(now, 3), self._mode.value, round(c.vx, 3), round(c.vy, 3), round(c.omega, 3)]
@@ -245,7 +243,7 @@ class Robot:
                     out = csv.writer(f)
                     out.writerow(header)
                     out.writerows(rows)
-                log.info("Saved a trace of the last %.0f s enabled: %s", len(rows) / self.TRACE_HZ, path.name)
+                log.info("Saved a trace of the last %.0f s enabled: %s", rows[-1][0] - rows[0][0], path.name)
             except OSError as exc:
                 log.error("Could not save the trace: %s", exc)
 
@@ -403,6 +401,8 @@ class Robot:
                 event.client.send(self._start_check(event.msg, now))
             elif kind == MsgType.POWER_OFF:
                 event.client.send(self._power_off(event.msg))
+            elif kind == MsgType.SYNC_GHOST:
+                self._sync_ghost(event.msg)
             else:
                 log.debug("Ignoring control message of type %r", kind)
 
@@ -470,6 +470,35 @@ class Robot:
         self._pose_epoch += 1
         log.info("Field forward set: the robot faces %+.0f° from away-from-the-driver", facing)
         return result(True, "Field forward set")
+
+    def _sync_ghost(self, msg: dict[str, Any]) -> None:
+        """Simulator only: start from another robot's wheel angles, heading and field position.
+
+        The driver station runs a second simulator beside the one it drives (the comparison on the
+        Drive tab's field view) and keeps it where the first robot is until that one is enabled.
+        No reply: it is sent often.
+        """
+        plant = getattr(self._hardware, "_plant", None)
+        if plant is None:
+            return
+        angles = msg.get("angles")
+        if isinstance(angles, dict):
+            placed = {name: math.radians(float(deg)) for name, deg in angles.items()
+                      if name in plant._states and isinstance(deg, (int, float)) and math.isfinite(deg)}
+            for name, rad in placed.items():
+                plant.place_module(name, rad)
+            self._drivetrain.place(placed)
+        heading = msg.get("heading")
+        if isinstance(heading, (int, float)) and math.isfinite(heading):
+            self._hardware.imu.set_field_forward(float(heading))
+        pose = msg.get("pose")
+        if isinstance(pose, list) and len(pose) == 2 and all(isinstance(v, (int, float)) for v in pose):
+            self._pose_x, self._pose_y = float(pose[0]), float(pose[1])
+            if msg.get("new_path"):
+                self._pose_epoch += 1
+        self._heading_hold.reset()
+        for limiter in self._limiters:
+            limiter.reset()
 
     def _power_off(self, msg: dict[str, Any]) -> dict[str, Any]:
         """Shut the Pi down, so the battery can be switched off without risking the SD card."""

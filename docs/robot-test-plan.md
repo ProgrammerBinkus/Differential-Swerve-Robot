@@ -35,6 +35,52 @@ the row above. Lower is better everywhere:
 The heading hold trades some wheel accuracy (the wheels keep shifting slightly to correct the heading)
 for driving straight.
 
+## Step 0: Why M6 does nothing one way (about 8 minutes, back-right only)
+
+**What we know** (Nov 25-27 tests; docs/orange-pi.md):
+- M6 (HB3 A) is back-right's motor B, with M7. Back-right steers one way with **M6 forward + M7 reverse**,
+  the other way with **M6 reverse + M7 forward**.
+- M6 never moved at all until Nov 26: its speed wire (HB3 AIN1) was on header pin 30, a ground. Moving it
+  to pin 32 got it turning.
+- **Forward**, M6 doesn't move until about 0.70 duty (weak, like every motor on these boards: forward
+  coasts between PWM pulses). Its band was 0.60-0.72, so most forward commands did nothing; it's now
+  0.72-0.85, but that start was never measured, only guessed from one sweep.
+- **Reverse**, M6 is fastest at about 0.13 and *slows down* above that (the board's 4.2 A cut-out). Its
+  band is 0.08-0.14. It also makes the worst electrical noise in reverse: the pair check got no
+  readings at all for M7 forward + M6 reverse.
+- M7 reverse jumps from nothing at 0.33 to very fast at 0.44 (a cliff); its band is 0.34-0.38.
+- Single-motor tests misled us twice, because with the partner coasting one motor mostly spins its
+  partner. And all of this was measured before BR was freed up (it was seized until Nov 30).
+
+**The test** brakes the partner so every turn of the tested motor shows on the steering encoder, starts
+the motor from rest at a row of duties in each direction, and repeats at 20 kHz, 1 kHz and 200 Hz:
+```bash
+cd ~/robot && venv/bin/python -m tools.direction_check M6 M7
+```
+It prints, per motor and direction, where the motor starts moving, where it's fastest, where it fades,
+and how many encoder readings its noise blanked, then checks the robot's band against them. It changes
+nothing; results save to `~/direction_check.json`. (`--sim` dry-runs it on the Real-motor sim.)
+
+**What to do with the answer**, first match wins:
+
+| The tool says | Cause | Fix |
+|---|---|---|
+| "turns the SAME way for forward and reverse" | M6's direction wire (HB3 AIN2) isn't switching | Measure it (0 V forward, 3.3 V reverse) and reseat the wire / move the pin, like pin 15 and pin 30 before |
+| "never moved forward (or reverse) at any duty" | No drive in that direction at all | Same wire checks on AIN1 and AIN2; then swap M6's two motor leads with another channel's to tell motor from board |
+| "Band starts at ... but M6 only moves from ..." | The band leaves small commands dead | Claude sets `motor_bands.M6` to the suggested band |
+| "Band goes up to ..., past where M6 fades" | Big commands trip the board and hum | Same: the suggested band stops short of the fade |
+| "... Hz evens out the two directions best" | Fast decay starving forward | Set `pwm_frequency_hz` to it, then redo every motor's band with `tools.tune_wheels` (bands were all measured at 20 kHz) |
+| "noise blanked 40% ..." | M6's noise, not its power | Step 5 (hold through dropouts); a gentler `motor_bands.M6.ramp` |
+
+Then check the pair together, as the robot drives it:
+```bash
+venv/bin/python -m tools.pair_check BR
+venv/bin/python -m tools.steer_speed
+```
+Back-right is fixed when it steers both ways at a similar speed (steer_speed's verdict says `ok` for
+both) and **Return to Zero** brings it back to 0° without overshooting. The same test works for back-left's
+M8, which never moved forward on Nov 26: `python -m tools.direction_check M8 M1`.
+
 ## Step 1: How slowly can a wheel steer? (about 5 minutes per wheel)
 
 On the Pi (or ask Claude to run it over SSH):
@@ -102,9 +148,24 @@ stale angle. Use it with **steer output limit 0.7**, so a wheel with a weak moto
 spare. On the sim this cut BL's spread driving sideways from 12° to about 2°, and on the full course the
 worst error from 10.3° to 7.9° and unsettled moves from 7% to 1%.
 
-The sim's dropouts are guessed in rate and in which wheel they hit. Before trusting this step, ask Claude
-to count each wheel's dropouts in the traces from steps 2 to 4 (the `_stale` columns), so the sim can be
-fitted to the real rate.
+The sim's dropouts are guessed in rate and in which wheel they hit. Before trusting this step, count
+each wheel's real dropouts in the traces from steps 2 to 4 (next section), so the sim can be fitted to
+the real rate.
+
+## Checking the sim against the robot
+
+Copy the traces (`~/robot/traces/*.csv`) and the Pi's `robot_config.json` to the laptop, then:
+```powershell
+venv\Scripts\python -m tools.replay_trace traces\*.csv --config robot_config.json
+```
+It gives the sim's motors exactly the power the real motors had, 0.1 s at a time, each stretch starting
+from the real wheel's angle, and compares the steering speeds wheel by wheel ("close", "sim too fast",
+"sim too slow", "turns the wrong way"). It also counts each wheel's dropouts: how many, how long, and how
+often while M6 or M8 run. Those numbers set the sim's noise model, and the speed comparison says which
+motors' profiles need refitting. Once every wheel reads "close", the sim's scores are worth trusting.
+
+Traces now hold every control loop (200 a second). Older ones (50 a second) miss burst-mode pulses, so
+replay them only for stretches with burst mode off.
 
 ## Going back
 

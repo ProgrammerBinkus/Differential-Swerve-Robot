@@ -43,6 +43,7 @@ class MsgType:
     SET_FIELD_FORWARD = "set_field_forward"  # station -> robot (TCP): {"facing_deg": 0 | 90 | 180 | -90}
     CHECK_MOTORS = "check_motors"  # station -> robot (TCP): spin each motor alone and watch its encoder
     POWER_OFF = "power_off"        # station -> robot (TCP): shut the Pi down (only while disabled)
+    SYNC_GHOST = "sync_ghost"    # station -> simulator (TCP): put the wheels, heading and position here
     CONFIG = "config"            # robot -> station (TCP): full current config
     RESULT = "result"            # robot -> station (TCP): outcome of a request
     LOG = "log"                  # robot -> station (TCP): one log record

@@ -42,6 +42,7 @@ class StationSettings:
     keyboard_control: bool = False    # drive with W A S D / arrows and J L
     connection: str = "robot"         # "robot", "simulator" or "realistic" (the built-in ones)
     view: str = "robot"               # drawing on the Drive tab: "robot" (electronics) or "field" (motion)
+    comparison: bool = True           # field view: also draw a simulator given the same inputs (dashed)
 
     @classmethod
     def load(cls, path: Path = SETTINGS_PATH) -> "StationSettings":

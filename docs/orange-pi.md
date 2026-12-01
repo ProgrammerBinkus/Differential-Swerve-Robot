@@ -115,6 +115,11 @@ boots to a text console. On a freshly flashed card the fix isn't there yet, so u
 5. **Stiff mechanics.** One motor turning a module with its partner braked has to overcome all of the
    module's friction: a module that's stiff by hand won't move in the motor check.
 
+For a motor that won't respond one way, `venv/bin/python -m tools.direction_check M6 M7` (any motor and
+its partner) sweeps it from rest in both directions with the partner braked and says which of these it
+is: a direction wire that isn't switching, no drive at all, a power band in the wrong place, the PWM
+frequency, or encoder noise (docs/robot-test-plan.md, Step 0).
+
 ### Where the motors stood on 2026-11-25
 
 The AT8236 boards are small for these motors (their 4.2 A overcurrent trip against an ~8 A stall), so

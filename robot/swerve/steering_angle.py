@@ -64,6 +64,14 @@ class SteeringAngleTracker:
             self._total += self._sign * self.step_to(raw)
         self._last_raw = raw
 
+    def place(self, raw: int, angle_rad: float) -> None:
+        """Take ``raw`` as the current reading of a module known to be at ``angle_rad`` (any number of turns).
+
+        Only the simulator uses this, to put its wheels where another robot's are.
+        """
+        self._last_raw = raw
+        self._total = round(angle_rad * self._counts * self._ratio / TAU)
+
     def zero_here(self) -> int:
         """Make the current position the zero angle. Returns the new offset."""
         if self._last_raw is None:

@@ -275,6 +275,15 @@ class DiffSwerveModule:
         self._pid.reset()
         self._hold_steer = 0.0
 
+    def place(self, angle_rad: float) -> None:
+        """Simulator only: the plant has just put this wheel at ``angle_rad``; follow it and hold it there."""
+        raw = self._encoder.read_raw()
+        self._tracker.place(raw, angle_rad)
+        self.raw = raw
+        self._read_errors = 0
+        self.fault = False
+        self.hold_current_angle()
+
     def rezero(self) -> int:
         """Make the current position zero. Returns the new encoder offset."""
         offset = self._tracker.zero_here()

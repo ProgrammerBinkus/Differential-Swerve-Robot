@@ -230,6 +230,6 @@ def test_a_trace_of_the_enabled_stretch_is_saved_on_disable(robot):
         time.sleep(0.02)
     assert len(files) == 1
     rows = list(csv.DictReader(open(files[0])))
-    assert 20 <= len(rows) <= 30                     # 0.5 s at 50 lines a second
+    assert 90 <= len(rows) <= 110                    # 0.5 s, one line per loop (200 Hz)
     assert float(rows[-1]["vx"]) == 0.6
     assert {"BR_angle", "BR_target", "BR_a", "BR_b", "BR_stale"} <= set(rows[0])

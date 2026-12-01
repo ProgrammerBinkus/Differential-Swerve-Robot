@@ -131,6 +131,12 @@ class Drivetrain:
         for module in self.modules:
             module.hold_current_angle()
 
+    def place(self, angles_rad: dict[str, float]) -> None:
+        """Simulator only: follow wheels the plant has just moved (see :meth:`DiffSwerveModule.place`)."""
+        for module in self.modules:
+            if module.name in angles_rad:
+                module.place(angles_rad[module.name])
+
     def rezero(self) -> dict[str, int]:
         """Make every working module's current angle its zero. Returns the new offsets.
 

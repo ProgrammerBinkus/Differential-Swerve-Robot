@@ -53,6 +53,7 @@ class DriveTabActions:
     field_toggled: Callable[[bool], None]
     set_field_forward: Callable[[float], None]
     view_changed: Callable[[str], None]
+    comparison_toggled: Callable[[bool], None]
     check_motors: Callable[[], None]
     power_off: Callable[[], None]
 
@@ -131,6 +132,10 @@ class DriveTab(ttk.Frame):
         self._field_bar = tk.Frame(toolbar, bg=theme.SHEET)
         tk.Label(self._field_bar, text="FIELD  ·  GRID 0.5 M", bg=theme.SHEET, fg=theme.MUTED,
                  font=theme.FONT_LABEL).pack(side="left")
+        # The dashed comparison robot: the Real-motor sim beside the robot, the ideal sim beside the Real-motor sim.
+        self.comparison_switch = ToggleSwitch(self._field_bar, "Compare with sim", self._settings.comparison,
+                                              self._actions.comparison_toggled)
+        self.comparison_switch.pack(side="left", padx=(16, 0))
         tk.Frame(inner, height=1, bg=theme.RULE).grid(row=1, column=0, sticky="ew")
 
         self.robot_view = RobotView(inner, on_select=self._actions.select_part)

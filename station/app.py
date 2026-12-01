@@ -19,6 +19,7 @@ from station.part_status import summary as summarize_parts
 from station.parts import describe
 from station.settings import StationSettings
 from station.shaping import shape_inputs
+from station.ghost import KIND_FOR_CONNECTION, Ghost
 from station.simulator import START_FAILED, LocalSimulator
 from station.titlebar import CaptionButton, CaptionButtons, NativeFrame, TopEdgeGrip, bind_drag
 from station.views.drive_tab import DriveTab, DriveTabActions
@@ -69,6 +70,7 @@ class StationApp:
         root.minsize(1200, 820)
 
         self.simulator = LocalSimulator(realistic=self._connection == "realistic")
+        self.ghost = Ghost()   # the dashed comparison robot on the field view
         self.link = RobotLink(self._current_host())
         self.gamepad = Gamepad()
 
@@ -106,6 +108,7 @@ class StationApp:
         if self._simulated:
             self.terminal.write("station", self.simulator.start())
         self.terminal.write("station", f"Looking for {self._target_name()}.")
+        self._update_comparison()
         self._tick_job = root.after(self.TICK_MS, self._tick)
 
     # ------------------------------------------------------------------ layout
@@ -180,6 +183,7 @@ class StationApp:
             field_toggled=self._set_field_relative,
             set_field_forward=self._set_field_forward,
             view_changed=self._set_view,
+            comparison_toggled=self._set_comparison,
             check_motors=self._check_motors,
             power_off=self._power_off,
         ))
@@ -259,10 +263,13 @@ class StationApp:
         test_duty = self.motors_tab.duties() if self._page == "motors" else {}
         if test_duty:
             vx = vy = omega = 0.0
-        self.link.set_command(DriveCommand(
+        command = DriveCommand(
             enabled=self._enabled, vx=vx, vy=vy, omega=omega,
             zero_presses=self._zero_presses, home_presses=self._home_presses, test_duty=test_duty,
-        ))
+        )
+        self.link.set_command(command)
+        self.ghost.update(command, self._telemetry if self.link.telemetry_alive else None, self._robot_config,
+                          time.monotonic())
         if self._enabled and self.link.telemetry_alive and self._telemetry \
                 and self._telemetry.get("mode") == "disabled" \
                 and time.monotonic() - self._enabled_at > self.ENABLE_GRACE_S:
@@ -430,6 +437,23 @@ class StationApp:
             self.simulator.stop()
         self.link.set_host(self._current_host())
         self.terminal.write("station", f"Looking for {self._target_name()}.")
+        self._update_comparison()
+
+    def _update_comparison(self) -> None:
+        """Run the comparison simulator only while it's drawn: field view, switch on, and something to compare."""
+        wanted = self.settings.comparison and self.drive_tab.view == "field"
+        kind = KIND_FOR_CONNECTION.get(self._connection) if wanted else None
+        if kind != self.ghost.kind:
+            self.ghost.set_kind(kind)
+            if kind:
+                self.terminal.write("station", f"Starting the {self.ghost.label} for the dashed comparison robot")
+
+    def _set_comparison(self, on: bool) -> None:
+        self.settings.comparison = on
+        self.settings.save()
+        self._update_comparison()
+        if on and self._connection == "simulator":
+            self.terminal.write("station", "The comparison shows on the Robot and Real-motor sim connections")
 
     def _keep_simulator_available(self, alive: bool) -> None:
         """In Simulator mode, start the built-in simulator whenever none is answering.
@@ -498,6 +522,7 @@ class StationApp:
     def _set_view(self, view: str) -> None:
         self.settings.view = view
         self.settings.save()
+        self._update_comparison()
 
     def _focus_clicked_area(self, event: tk.Event) -> None:
         if not is_text_input(event.widget):
@@ -563,6 +588,7 @@ class StationApp:
         self.drive_tab.robot_view.update_heading(heading)
         if self.drive_tab.view == "field":
             offset = (self._robot_config or {}).get("geometry", {}).get("module_offset_m")
+            self.drive_tab.field_view.update_ghost(self.ghost.view_state())
             self.drive_tab.field_view.update_state(telemetry["modules"] if telemetry else None, heading,
                                                    telemetry.get("pose") if telemetry else None, offset,
                                                    imu_status=imu.get("status") if imu else None)
@@ -598,6 +624,7 @@ class StationApp:
                                             home_presses=self._home_presses))
         self.settings.save()
         self.link.close()
+        self.ghost.stop()
         self.simulator.stop()
         self.gamepad.close()
         self.root.destroy()
