@@ -86,10 +86,12 @@ class Drivetrain:
         for module in self.modules:
             module.read_sensor()
 
-    def drive(self, vx: float, vy: float, omega: float, heading_deg: Optional[float] = None) -> None:
+    def drive(self, vx: float, vy: float, omega: float, heading_deg: Optional[float] = None,
+              steer_only: bool = False) -> None:
         """Drive with fractions (-1 to 1) of top speed: +vx forward, +vy left, +omega counter-clockwise.
 
-        Pass ``heading_deg`` (from the gyro) for field-relative driving.
+        Pass ``heading_deg`` (from the gyro) for field-relative driving. ``steer_only`` aims the wheels
+        as for this motion but doesn't roll them (a test on the floor that doesn't move the robot).
         """
         speeds = ChassisSpeeds(vx * self.max_speed_mps, vy * self.max_speed_mps, omega * self.max_omega_rad_s)
         if heading_deg is not None:
@@ -98,7 +100,7 @@ class Drivetrain:
         states = self._kinematics.toSwerveModuleStates(speeds)
         states = SwerveDrive4Kinematics.desaturateWheelSpeeds(states, self.max_speed_mps)
         plans = [module.plan(state, self.max_speed_mps) for module, state in zip(self.modules, states)]
-        factor = self.course_factor()
+        factor = 0.0 if steer_only else self.course_factor()
         if factor < 1.0:
             plans = [(drive * factor, steer) for drive, steer in plans]
         self._output(plans)

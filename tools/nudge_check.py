@@ -17,7 +17,7 @@ import argparse
 import json
 import math
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 from common.config import MODULE_NAMES
 from robot.swerve.mixing import mix
@@ -31,8 +31,9 @@ RIGHT_DEG = 20.0
 
 
 def run(config: dict[str, Any], hardware, rounds: int = 1, log: Callable[[str], None] = print,
-        sleep: Callable[[float], None] = time.sleep, now: Callable[[], float] = time.monotonic) -> tuple[int, int]:
-    """Nudge every wheel; returns (right, total)."""
+        sleep: Callable[[float], None] = time.sleep, now: Callable[[], float] = time.monotonic,
+        per_wheel: Optional[dict[str, list[tuple[float, float]]]] = None) -> tuple[int, int]:
+    """Nudge every wheel; returns (right, total). ``per_wheel`` gets each wheel's (steer, deg turned)."""
     right = total = 0
     log("wheel " + "  ".join(f"{'+' if i % 2 == 0 else '-'}nudge" for i in range(4 * rounds)) + "   (deg turned)")
     for name in MODULE_NAMES:
@@ -66,6 +67,8 @@ def run(config: dict[str, Any], hardware, rounds: int = 1, log: Callable[[str], 
             moved = angle() - start
             total += 1
             right += moved * steer > 0.0 and abs(moved) >= RIGHT_DEG
+            if per_wheel is not None:
+                per_wheel.setdefault(name, []).append((steer, moved))
             cells.append(f"{moved:+6.0f}")
             sleep(REST_S)
         log(f"{name:5s} " + "  ".join(cells))
