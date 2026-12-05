@@ -30,7 +30,7 @@ class FakeBoard:
         self.gpios = {}                   # line name -> FakeGPIO
         self.i2c_buses = []               # bus paths opened
         self.gpio_lines = {"/dev/gpiochip0": {"PD1", "PD23", "PE12", "PK24", "PK25"},
-                           "/dev/gpiochip1": {"PL5", "PL6", "PL12", "PL13"}}
+                           "/dev/gpiochip1": {"PL5", "PL6", "PL8", "PL12", "PL13"}}
         self.registers = {}               # (address, register) -> bytes the device answers with
         self.writes = []                  # (address, register, value) for single-register writes
         self.missing_addresses = set()
@@ -268,7 +268,7 @@ def test_open_hardware_opens_every_pin_in_the_wiring_table(board):
     hardware = open_hardware(config, simulate=False)
     assert set(hardware.outputs) == {f"{hb}.{ch}" for hb in HBRIDGE_IDS for ch in HBRIDGE_CHANNELS}
     assert set(board.pwms) == {(0, 0), (0, 2), (0, 3), (0, 4), (0, 5), (0, 6), (0, 7), (20, 2)}  # S-PWM is pwmchip20
-    assert set(board.gpios) == {"PD1", "PD23", "PE12", "PL12", "PK25", "PL5", "PL13", "PL6"}
+    assert set(board.gpios) == {"PD1", "PD23", "PE12", "PL12", "PL8", "PL5", "PL13", "PL6"}
     assert all(pwm.enabled and pwm.duty_cycle == 0.0 for pwm in board.pwms.values())
     assert not any(gpio.value for gpio in board.gpios.values())     # every motor coasting
     assert board.i2c_buses == [f"/dev/i2c-{n}" for n in range(4)] + ["/dev/i2c-2"]  # 4 encoders, then the IMU

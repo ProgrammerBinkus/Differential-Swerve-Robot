@@ -34,13 +34,23 @@ MEASURE_S = 1.2
 MAX_GAP_S = 0.03     # readings further apart than this (a bus lock-up) are not used for the rate
 OK_DPS = 5.0         # creep this small counts as matched
 LOW_COMMAND = 0.3
+# Hardware safety for every tool that runs the motors with the wheels in the air: a measurement
+# stops once its wheel has steered this far, and a sweep of rising duties stops once a wheel
+# steers this fast (higher duties only go faster). Back-right reached ~1400 deg/s on 2026-12-04.
+MAX_TURN_DEG = 180.0
+FAST_DPS = 500.0
 SCAN = {"forward": [round(0.50 + 0.02 * i, 2) for i in range(18)],    # 0.50 .. 0.84
         "reverse": [round(0.04 + 0.02 * i, 2) for i in range(24)]}    # 0.04 .. 0.50
 
 
 # ------------------------------------------------------------------ pure logic (tested)
 
-def creep_rate(points: list[tuple[float, float]]) -> Optional[float]:
+def turned_too_far(start_rad: Optional[float], angle_rad: float) -> bool:
+    """True once a wheel has steered ``MAX_TURN_DEG`` from where the measurement began."""
+    return start_rad is not None and abs(math.degrees(angle_rad - start_rad)) >= MAX_TURN_DEG
+
+
+def creep_rate(points: list[tuple[float, float]], min_elapsed_s: float = 0.2) -> Optional[float]:
     """Steering rate in deg/s from (time, angle rad) readings, using only closely spaced pairs.
 
     A gap (an I2C bus locked by motor noise) could hide a whole turn, so pairs further apart
@@ -51,7 +61,7 @@ def creep_rate(points: list[tuple[float, float]]) -> Optional[float]:
         if 0.0 < t1 - t0 <= MAX_GAP_S:
             turned += a1 - a0
             elapsed += t1 - t0
-    if elapsed < 0.2:
+    if elapsed < min_elapsed_s:
         return None
     return math.degrees(turned) / elapsed
 

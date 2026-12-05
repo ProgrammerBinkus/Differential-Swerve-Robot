@@ -71,3 +71,17 @@ def test_same_way_both_directions_means_a_stuck_direction_wire():
     assert "isn't switching" in direction_wire_verdict("M6", fwd, rev)
     rev_ok = analyze(sweep((0.1, 250.0), (0.2, 300.0)))
     assert direction_wire_verdict("M6", fwd, rev_ok) is None
+
+
+def test_a_fast_wheel_ends_the_sweep_early(monkeypatch):
+    import tools.direction_check as dc
+
+    monkeypatch.setattr(dc, "FAST_DPS", 200.0)       # the sim's motors are slower than the robot's
+    config = robot_like_config()
+    hardware = open_hardware(config, simulate=True, realistic=True)
+    hardware.apply_tuning(config)
+    lines = []
+    points = dc.sweep(config, hardware, dc.Clock(hardware), "M6", "reverse", lines.append)
+    assert [p.duty for p in points] == [0.04, 0.08, 0.12]          # stopped at the first duty over 200 deg/s
+    assert abs(points[-1].dps) >= 200.0
+    assert "spare the hardware" in lines[-1]

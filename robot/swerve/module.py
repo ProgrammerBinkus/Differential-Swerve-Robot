@@ -78,6 +78,13 @@ class DiffSwerveModule:
         # rolling). The drivetrain's course keeping slows every wheel to the worst one's.
         self.alignment = 1.0
         self._period_s = period_s
+        self._stall_anchor: Optional[float] = None   # stall guard: angle when the current push started
+        self._stall_loops = 0
+        self._rest_loops = 0
+        self.stalls = 0
+        self._stall_raw: Optional[tuple[int, int]] = None   # lowest and highest raw reading in the current push
+        self._frozen_stalls = 0       # stalls in a row where the raw reading never changed by a single count
+        self.sensor_stuck = False
 
         self.raw: Optional[int] = None
         self.fault = False
@@ -145,6 +152,10 @@ class DiffSwerveModule:
             log.warning("%s: encoder answering again; check the wheel angle before driving", self.name)
             self.fault = False
         self._read_errors = 0
+        if self.sensor_stuck and raw != self.raw:
+            log.warning("%s: encoder reading is changing again; steering back on", self.name)
+            self.sensor_stuck = False
+            self._frozen_stalls = self._rest_loops = 0
         self.raw = raw
         self._tracker.update(raw)
         if self._target_rad is None:
@@ -242,7 +253,67 @@ class DiffSwerveModule:
 
     # ---------------------------------------------------------------- output
 
+    # Stall guard: a wheel pushed to steer that doesn't turn for STALL_S has its motors cut for STALL_REST_S.
+    # A stalled motor turns all its power into heat (these motors draw several amps stalled), and nothing
+    # else on the robot would notice: there is no current sensing. "Pushed" means at least STALL_MIN_STEER
+    # of steering with the wheel more than STALL_MIN_ERROR off its target; "doesn't turn" means it moved
+    # less than STALL_MOVE in that time on fresh readings. Holding a wheel on target never counts.
+    STALL_S = 2.0
+    STALL_REST_S = 1.0
+    STALL_MIN_STEER = 0.15
+    STALL_MIN_ERROR_RAD = math.radians(10.0)
+    STALL_MOVE_RAD = math.radians(5.0)
+    # Stuck sensor: an MT6701 chip can lock up and keep answering with one fixed angle (seen on FL, 2026-12-05;
+    # a power cycle cleared it). A real jammed wheel still flexes a count or two under push; a locked chip
+    # repeats exactly the same number. After STUCK_AFTER stalls in a row without a single count of change,
+    # the module's motors stay off until the reading changes (turning the wheel by hand shows which it is).
+    STUCK_AFTER = 3
+
+    def _stalled(self, steer: float) -> bool:
+        """Update the stall guard for this loop; True while the motors must stay off."""
+        if self.sensor_stuck:
+            return True
+        if self._rest_loops > 0:
+            self._rest_loops -= 1
+            return True
+        pushing = (abs(steer) >= self.STALL_MIN_STEER and self._target_rad is not None and self.ready
+                   and abs(_wrap(self._target_rad - self.angle_rad)) > self.STALL_MIN_ERROR_RAD)
+        if not pushing:
+            self._stall_anchor, self._stall_loops = None, 0
+            return False
+        if self.stale:
+            return False          # no fresh angle: neither count nor reset
+        if self._stall_anchor is None or abs(self.angle_rad - self._stall_anchor) >= self.STALL_MOVE_RAD:
+            self._stall_anchor, self._stall_loops = self.angle_rad, 0
+            self._stall_raw = (self.raw, self.raw) if self.raw is not None else None
+            return False
+        self._stall_loops += 1
+        if self._stall_raw is not None and self.raw is not None:
+            self._stall_raw = (min(self._stall_raw[0], self.raw), max(self._stall_raw[1], self.raw))
+        if self._stall_loops * self._period_s < self.STALL_S:
+            return False
+        self.stalls += 1
+        frozen = self._stall_raw is not None and self._stall_raw[0] == self._stall_raw[1]
+        self._frozen_stalls = self._frozen_stalls + 1 if frozen else 0
+        if self._frozen_stalls >= self.STUCK_AFTER:
+            self.sensor_stuck = True
+            log.error("%s: encoder reading hasn't changed by a single count in %d hard pushes: the sensor chip "
+                      "is probably stuck. Motors off until it changes. Turn the wheel by hand: if the reading "
+                      "still doesn't move, power-cycle the robot (battery off 10 s).", self.name, self.STUCK_AFTER)
+        else:
+            log.warning("%s: steering pushed for %.0f s without turning: motors off for %.0f s (%d so far)",
+                        self.name, self.STALL_S, self.STALL_REST_S, self.stalls)
+        self._stall_anchor, self._stall_loops = None, 0
+        self._rest_loops = max(1, round(self.STALL_REST_S / self._period_s))
+        self._pid.reset()
+        return True
+
     def output(self, drive: float, steer: float) -> None:
+        if self._stalled(steer):
+            self.drive = self.steer = 0.0
+            self._motor_a.stop()
+            self._motor_b.stop()
+            return
         self.drive, self.steer = drive, steer
         a, b = mix(drive, steer)
         self._motor_a.set(-a if self._invert_a else a)
@@ -311,5 +382,7 @@ class DiffSwerveModule:
             "fault": self.fault,
             "stale": self.stale,          # no fresh encoder reading this loop: the wheel is holding still
             "dropouts": self.dropouts,
+            "stalls": self.stalls,
+            "sensor_stuck": self.sensor_stuck,
             "twist": [round(self.twist[0], 4), round(self.twist[1], 4)],
         }

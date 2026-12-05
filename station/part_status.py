@@ -70,6 +70,9 @@ def _encoder_status(encoder_id: str, config: Optional[dict[str, Any]], modules: 
         return PartStatus(UNKNOWN, "No data")
     if live.get("fault") or live.get("raw") is None:
         return PartStatus(ERROR, f"Not answering on {bus}: check its SDA, SCL, 3.3 V and GND wires")
+    if live.get("sensor_stuck"):
+        return PartStatus(ERROR, "Reading stuck on one value: turn the wheel by hand; if it still doesn't change, "
+                                 "power-cycle the robot (battery off 10 s)")
     return PartStatus(OK, f"Answering on {bus}")
 
 

@@ -165,3 +165,43 @@ def test_soft_start_can_begin_at_the_band_start(monkeypatch):
     now[0] = 0.015
     motor.set(-0.1)
     assert round(motor.applied, 6) == -0.22                   # a target below the ramp step: reached at once
+
+
+def test_a_driving_motor_coasts_before_it_reverses(monkeypatch):
+    import robot.hardware.motor as motor_module
+    now = [0.0]
+    monkeypatch.setattr(motor_module.time, "monotonic", lambda: now[0])
+    motor, pwm, pin = channel()
+    motor.configure(forward_band=(0.6, 0.8), reverse_band=(0.2, 0.4), ramp_per_s=None, reverse_coast_s=0.2)
+    motor.set(1.0)
+    assert motor.applied == 0.8                               # really driving forward
+    now[0] = 0.1
+    motor.set(-1.0)
+    assert motor.applied == 0.0 and pwm.duty_cycle == 0.0     # reversed too soon: coasting
+    now[0] = 0.19
+    motor.set(-1.0)
+    assert motor.applied == 0.0                               # still within 0.2 s of the last drive
+    now[0] = 0.21
+    motor.set(-1.0)
+    assert motor.applied == -0.4                              # spun down: reverse drive allowed
+    now[0] = 0.22
+    motor.set(-0.5)
+    assert round(motor.applied, 6) == -0.3                    # same direction: no coast
+
+
+def test_reversing_is_immediate_when_the_coast_is_off_or_the_motor_was_not_driving(monkeypatch):
+    import robot.hardware.motor as motor_module
+    now = [0.0]
+    monkeypatch.setattr(motor_module.time, "monotonic", lambda: now[0])
+    motor, pwm, pin = channel()
+    motor.configure(forward_band=(0.6, 0.8), reverse_band=(0.2, 0.4), ramp_per_s=None)
+    motor.set(1.0)
+    now[0] = 0.01
+    motor.set(-1.0)
+    assert motor.applied == -0.4                              # coast off (default)
+    motor2, _, _ = channel()
+    motor2.configure(forward_band=(0.6, 0.8), reverse_band=(0.2, 0.4), ramp_per_s=None, reverse_coast_s=0.2)
+    motor2.set_raw(0.3)                                       # below the band start: not really driving
+    now[0] = 0.02
+    motor2.set(-1.0)
+    assert motor2.applied == -0.4

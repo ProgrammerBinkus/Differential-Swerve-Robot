@@ -116,6 +116,10 @@ TUNING_FIELDS = (
     TuningField("ramp_from_start", "Soft start from band start", 0.0, 1.0, 1.0, "", 1.0,
                 "1: the soft start begins at each motor's power band start instead of 0, so motors react at "
                 "once (the start power never tripped the H-bridge in the ramp tests). 0: ramp from 0."),
+    TuningField("reverse_coast_ms", "Coast before reversing", 0.0, 500.0, 0.0, "ms", 10.0,
+                "A motor that was driving coasts this long before it may drive the other way. Reversing a "
+                "still-spinning motor trips the H-bridge (no push at all); about 200 ms let the front wheels "
+                "reverse on the robot. 0: off."),
     TuningField("burst_below", "Burst mode below", 0.0, 0.5, 0.2, "", 0.01,
                 "Commands smaller than this run the motor in short bursts at this command's power instead of "
                 "continuously, so wheels can move slower than the motors' smallest steady speed. 0: off."),
@@ -173,7 +177,9 @@ _DEFAULT_CONFIG: dict[str, Any] = {
         # and channel A's moved again from header pin 15 (PK24), whose output stopped working, to pin 13.
         "HB2": {"A": _hbridge_channel(0, 3, 35, "PWM0-3", "PL12", 13),
                 "B": _hbridge_channel(0, 4, 37, "PWM0-4", "PE12", 24)},
-        "HB3": {"A": _hbridge_channel(0, 5, 32, "PWM0-5", "PK25", 18),
+        # HB3 channel A's direction moved on 2026-11-27 from header pin 18 (PK25) to pin 12 (PL8), on the
+        # robot as well: PK25 sits beside the dead PK24, and M6 wasn't reversing.
+        "HB3": {"A": _hbridge_channel(0, 5, 32, "PWM0-5", "PL8", 12),
                 "B": _hbridge_channel(0, 6, 36, "PWM0-6", "PL5", 16)},
         "HB4": {"A": _hbridge_channel(0, 7, 38, "PWM0-7", "PL13", 40),      # paired
                 # S-PWM is the PWM block at 0x7023000, which the Orange Pi 1.0.8 image numbers pwmchip20.

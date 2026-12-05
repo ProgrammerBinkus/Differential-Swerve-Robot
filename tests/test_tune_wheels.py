@@ -35,3 +35,21 @@ def test_fit_band_puts_30_and_100_percent_on_the_matching_duties():
     assert top == 0.40
     assert math.isclose(start + 0.3 * (top - start), 0.25, abs_tol=0.002)
     assert fit_band(low_duty=0.05, high_duty=0.40)[0] == 0.0     # never below zero
+
+
+def test_a_measurement_stops_after_half_a_turn():
+    import math
+
+    from tools.tune_wheels import MAX_TURN_DEG, turned_too_far
+
+    assert not turned_too_far(None, 10.0)
+    assert not turned_too_far(1.0, 1.0 + math.radians(MAX_TURN_DEG - 1))
+    assert turned_too_far(1.0, 1.0 - math.radians(MAX_TURN_DEG))
+
+
+def test_a_short_fast_stretch_still_gives_a_rate():
+    from tools.tune_wheels import creep_rate
+
+    points = [(i * 0.005, i * 0.005 * 10.0) for i in range(20)]      # 0.095 s at 10 rad/s
+    assert creep_rate(points) is None                                  # too short for a normal reading
+    assert abs(creep_rate(points, min_elapsed_s=0.03) - 573.0) < 1.0

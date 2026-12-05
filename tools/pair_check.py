@@ -18,7 +18,7 @@ from typing import Any, Optional
 
 from common.config import MODULE_NAMES, motor_band
 from tools._common import confirm_wheels_off_ground, load_config, robot_program_paused
-from tools.tune_wheels import Wheel, creep_rate
+from tools.tune_wheels import Wheel, creep_rate, turned_too_far
 
 FORWARD_DUTY = 0.70    # forward (the weak direction) needs about this much to move on every motor
 HOLD_S = 1.5
@@ -71,20 +71,32 @@ def main() -> None:
                 for d2 in (1, -1):
                     duty = {m: s * working_duty(config, m, "forward" if s > 0 else "reverse")
                             for m, s in ((m1, d1), (m2, d2))}
-                    points, t0 = [], time.monotonic()
-                    while (t := time.monotonic() - t0) < HOLD_S:
-                        ramp = min(1.0, t / 0.4)
-                        for m, out in outs.items():
-                            out.set_raw(duty[m] * ramp)
-                        try:
-                            wheel.tracker.update(wheel.encoder.read_raw())
-                            if t > 0.5:
-                                points.append((time.monotonic(), wheel.tracker.angle_rad))
-                        except OSError:
-                            pass
-                        time.sleep(0.005)
-                    wheel.stop()
-                    results[(d1, d2)] = creep_rate(points)
+                    points, every, start, t0 = [], [], None, time.monotonic()
+                    stopped_early = False
+                    try:
+                        while (t := time.monotonic() - t0) < HOLD_S:
+                            ramp = min(1.0, t / 0.4)
+                            for m, out in outs.items():
+                                out.set_raw(duty[m] * ramp)
+                            try:
+                                wheel.tracker.update(wheel.encoder.read_raw())
+                                if start is None:
+                                    start = wheel.tracker.angle_rad
+                                every.append((time.monotonic(), wheel.tracker.angle_rad))
+                                if t > 0.5:
+                                    points.append((time.monotonic(), wheel.tracker.angle_rad))
+                                if turned_too_far(start, wheel.tracker.angle_rad):
+                                    stopped_early = True     # half a turn: plenty to tell, spares the hardware
+                                    break
+                            except OSError:
+                                pass
+                            time.sleep(0.005)
+                    finally:
+                        wheel.stop()
+                    rate = creep_rate(points)
+                    if stopped_early and rate is None:
+                        rate = creep_rate(every, min_elapsed_s=0.03)
+                    results[(d1, d2)] = rate
                     c = results[(d1, d2)]
                     print(f"{m1} {'fwd' if d1 > 0 else 'rev'} {abs(duty[m1]):.2f}, {m2} {'fwd' if d2 > 0 else 'rev'} "
                           f"{abs(duty[m2]):.2f}: steering {'?' if c is None else f'{c:+.0f}'} deg/s", flush=True)

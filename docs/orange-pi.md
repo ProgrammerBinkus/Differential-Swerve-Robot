@@ -99,6 +99,9 @@ boots to a text console. On a freshly flashed card the fix isn't there yet, so u
 
 ## When the motors don't move
 
+See also [motor-findings-2026-12.md](motor-findings-2026-12.md): power bands, H-bridge trip points, the
+stall guard, and a sensor chip that locks up on one angle (fixed by a power cycle).
+
 1. **No shared ground** (above): every motor hums or twitches and none follows a command.
 2. **A loose header connector.** Measure each board input with the robot idle (battery off, probe on
    ground): all of them should read 0 V. One reading about 2.9 V is floating up through the board's

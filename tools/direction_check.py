@@ -40,14 +40,16 @@ from typing import Any, Callable, Optional
 
 from common.config import MOTOR_IDS, module_of_motor, motor_band
 from robot.swerve.steering_angle import SteeringAngleTracker
-from tools.tune_wheels import creep_rate
+from tools.tune_wheels import FAST_DPS, creep_rate, turned_too_far
 
-SCAN = {"forward": [round(0.30 + 0.05 * i, 2) for i in range(14)],    # 0.30 .. 0.95
-        "reverse": [round(0.04 + 0.04 * i, 2) for i in range(15)]}    # 0.04 .. 0.60
+# Capped below the board's worst stall currents (2026-12-04: the boards were overheating). Every
+# motor's band tops out under these, so nothing useful is lost.
+SCAN = {"forward": [round(0.30 + 0.05 * i, 2) for i in range(12)],    # 0.30 .. 0.85
+        "reverse": [round(0.04 + 0.04 * i, 2) for i in range(11)]}    # 0.04 .. 0.44
 SPIN_UP_S = 0.2     # ramp from rest to each duty, like the robot's soft start
 SETTLE_S = 0.3
 MEASURE_S = 0.6
-REST_S = 0.5        # between duties, so every duty starts from a standstill
+REST_S = 1.0        # between duties: every duty starts from a standstill, and the board cools
 STEP_S = 0.005
 MIN_DPS = 15.0      # slower than this counts as not moving
 FADE = 0.5          # past its fastest, a motor below this share of its top speed has faded (tripping)
@@ -182,6 +184,9 @@ def measure(config: dict[str, Any], hardware, clock: Clock, motor: str, duty: fl
     encoder = hardware.encoders[module["encoder"]]
     tracker = SteeringAngleTracker(module["offset"], module["invert_encoder"])
     points: list[tuple[float, float]] = []
+    every: list[tuple[float, float]] = []      # all readings, for the rate if the wheel turns too far
+    start = None
+    stopped_early = False
     reads = fails = 0
     t0 = clock.now()
     try:
@@ -191,8 +196,14 @@ def measure(config: dict[str, Any], hardware, clock: Clock, motor: str, duty: fl
             reads += 1
             try:
                 tracker.update(encoder.read_raw())
+                if start is None:
+                    start = tracker.angle_rad
+                every.append((clock.now(), tracker.angle_rad))
                 if t > SPIN_UP_S + SETTLE_S:
                     points.append((clock.now(), tracker.angle_rad))
+                if turned_too_far(start, tracker.angle_rad):
+                    stopped_early = True
+                    break
             except OSError:
                 fails += 1
             clock.wait(STEP_S)
@@ -200,7 +211,10 @@ def measure(config: dict[str, Any], hardware, clock: Clock, motor: str, duty: fl
         out.stop()
         partner.stop()
     clock.wait(REST_S)
-    return Point(duty, creep_rate(points), fails / max(1, reads))
+    rate = creep_rate(points)
+    if stopped_early and rate is None:
+        rate = creep_rate(every, min_elapsed_s=0.03)
+    return Point(duty, rate, fails / max(1, reads))
 
 
 def sweep(config: dict[str, Any], hardware, clock: Clock, motor: str, direction: str,
@@ -217,6 +231,9 @@ def sweep(config: dict[str, Any], hardware, clock: Clock, motor: str, direction:
         result = analyze(points)
         if result["fades"] is not None and points[-1].duty >= result["fades"] + 0.05:
             log("      (faded: stopping this direction early)")
+            break
+        if point.dps is not None and abs(point.dps) >= FAST_DPS:
+            log(f"      (over {FAST_DPS:.0f} deg/s: stopping this direction to spare the hardware)")
             break
     return points
 

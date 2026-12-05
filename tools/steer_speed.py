@@ -25,9 +25,10 @@ from common.config import MODULE_NAMES, steer_scale, validate_config
 from robot.config_store import ConfigStore
 from robot.swerve.mixing import mix
 from tools._common import PROJECT_ROOT, confirm_wheels_off_ground, load_config, robot_program_paused
-from tools.tune_wheels import Wheel, creep_rate
+from tools.tune_wheels import Wheel, creep_rate, turned_too_far
 
 SETTLE_S, MEASURE_S = 0.6, 1.0
+REST_S = 1.0            # after each wheel, so the boards cool between measurements
 MIN_DPS = 20.0          # slower than this counts as not steering
 PASSES = 3              # measure, correct, measure, correct, measure
 
@@ -58,19 +59,32 @@ def measure(config: dict[str, Any], hardware, name: str, steer: float) -> Option
     wheel = Wheel(config, hardware, name)
     mc = wheel.mc
     a, b = mix(0.0, steer)
-    points, t0 = [], time.monotonic()
-    while (t := time.monotonic() - t0) < SETTLE_S + MEASURE_S:
-        wheel.out["motor_a"].set(-a if mc["invert_a"] else a)
-        wheel.out["motor_b"].set(-b if mc["invert_b"] else b)
-        try:
-            wheel.tracker.update(wheel.encoder.read_raw())
-            if t > SETTLE_S:
-                points.append((time.monotonic(), wheel.tracker.angle_rad))
-        except OSError:
-            pass
-        time.sleep(0.005)
-    wheel.stop()
-    return creep_rate(points)
+    points, every, start, t0 = [], [], None, time.monotonic()
+    stopped_early = False
+    try:
+        while (t := time.monotonic() - t0) < SETTLE_S + MEASURE_S:
+            wheel.out["motor_a"].set(-a if mc["invert_a"] else a)
+            wheel.out["motor_b"].set(-b if mc["invert_b"] else b)
+            try:
+                wheel.tracker.update(wheel.encoder.read_raw())
+                if start is None:
+                    start = wheel.tracker.angle_rad
+                every.append((time.monotonic(), wheel.tracker.angle_rad))
+                if t > SETTLE_S:
+                    points.append((time.monotonic(), wheel.tracker.angle_rad))
+                if turned_too_far(start, wheel.tracker.angle_rad):
+                    stopped_early = True       # half a turn is plenty to time, and spares the hardware
+                    break
+            except OSError:
+                pass
+            time.sleep(0.005)
+    finally:
+        wheel.stop()
+    time.sleep(REST_S)
+    rate = creep_rate(points)
+    if stopped_early and rate is None:
+        rate = creep_rate(every, min_elapsed_s=0.03)
+    return rate
 
 
 def main() -> None:

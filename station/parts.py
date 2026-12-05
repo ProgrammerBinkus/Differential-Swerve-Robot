@@ -186,7 +186,9 @@ def describe(part_id: str, config: Optional[dict[str, Any]],
                 f"Angle: {_fmt(live['angle'], '°')}   target {_fmt(live['target'], '°')}",
                 f"Drive: {_fmt(live['drive'] * 100, '%', 0)}   steer {_fmt(live['steer'] * 100, '%', 0)}",
                 f"Motor commands: A {_fmt(live['motors'][0] * 100, '%', 0)}   B {_fmt(live['motors'][1] * 100, '%', 0)}",
-                "ENCODER NOT ANSWERING - module disabled" if live["fault"] else "Encoder OK",
+                "ENCODER NOT ANSWERING - module disabled" if live["fault"]
+                else "ENCODER READING STUCK - motors off until it changes" if live.get("sensor_stuck")
+                else "Encoder OK",
             ]
         else:
             lines.append("No telemetry from the robot.")

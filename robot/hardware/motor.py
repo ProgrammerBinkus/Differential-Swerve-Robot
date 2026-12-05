@@ -23,7 +23,7 @@ class MotorOutput(Protocol):
 
     def configure(self, forward_band: tuple[float, float], reverse_band: tuple[float, float],
                   ramp_per_s: float | None, burst_below: float = 0.0, burst_period_s: float = 0.04,
-                  ramp_from_start: bool = False) -> None: ...
+                  ramp_from_start: bool = False, reverse_coast_s: float = 0.0) -> None: ...
     def set(self, command: float) -> None: ...
     def set_raw(self, duty: float) -> None: ...   # signed duty, no band and no ramp (manual test)
     def stop(self) -> None: ...   # coast
@@ -80,6 +80,9 @@ class HBridgeChannel:
     * ``ramp_from_start`` starts the soft start at the band's start rather
       than at zero, so a motor reacts at once instead of spending ~0.1 s
       climbing through power that doesn't move it.
+    * ``reverse_coast_s`` (above 0) coasts a motor that was really driving
+      (at or above its band's start) for that long before it may drive the
+      other way: reversing a spinning motor trips the H-bridge.
     """
 
     def __init__(self, name: str, pwm, direction) -> None:
@@ -98,16 +101,19 @@ class HBridgeChannel:
         self.ramp_from_start = False   # True: the soft start begins at the band's start, not at zero
         self._applied = 0.0           # the command actually on the pins, after scaling and ramping
         self._last_set = None
+        self.reverse_coast_s = 0.0     # coast this long before reversing a motor that was really driving
+        self._last_drive: tuple[float, float] | None = None   # (sign, time) of the last real drive
 
     def configure(self, forward_band: tuple[float, float], reverse_band: tuple[float, float],
                   ramp_per_s: float | None, burst_below: float = 0.0, burst_period_s: float = 0.04,
-                  ramp_from_start: bool = False) -> None:
+                  ramp_from_start: bool = False, reverse_coast_s: float = 0.0) -> None:
         self.forward_band = forward_band
         self.reverse_band = reverse_band
         self.ramp_per_s = ramp_per_s
         self.burst_below = burst_below
         self.burst_period_s = burst_period_s
         self.ramp_from_start = ramp_from_start
+        self.reverse_coast_s = reverse_coast_s
 
     def _burst(self, command: float, now: float) -> float | None:
         """The power for a command in burst mode, or ``None`` if burst mode doesn't apply to it."""
@@ -191,6 +197,15 @@ class HBridgeChannel:
         target = self._map(command)
         dt = 0.0 if self._last_set is None else min(now - self._last_set, 0.05)
         self._last_set = now
+        if (self.reverse_coast_s > 0.0 and self._last_drive is not None and target * self._last_drive[0] < 0.0
+                and now - self._last_drive[1] < self.reverse_coast_s):
+            # Reversing a motor that is still spinning: its back-EMF adds to the supply, the current surge
+            # trips the H-bridge and the motor gets no push at all (front wheels, 2026-12-05). Coast first.
+            self._applied = 0.0
+            self._write(0.0)
+            self.output = command
+            self.braking = False
+            return
         applied = self._applied
         if target * applied < 0.0:
             applied = 0.0                      # changing direction: from zero, never straight across
@@ -209,6 +224,9 @@ class HBridgeChannel:
         self._write(applied)
         self.output = command
         self.braking = False
+        start = (self.forward_band if applied > 0.0 else self.reverse_band)[0]
+        if applied != 0.0 and abs(applied) >= start:
+            self._last_drive = (math.copysign(1.0, applied), now)   # really driving: it will spin on
 
     @property
     def applied(self) -> float:
@@ -277,7 +295,7 @@ class SimMotorOutput:
 
     def configure(self, forward_band: tuple[float, float], reverse_band: tuple[float, float],
                   ramp_per_s: float | None, burst_below: float = 0.0, burst_period_s: float = 0.04,
-                  ramp_from_start: bool = False) -> None:
+                  ramp_from_start: bool = False, reverse_coast_s: float = 0.0) -> None:
         pass  # the simulated motors are ideal: equally strong both ways, no overcurrent trip
 
     def set(self, command: float) -> None:
