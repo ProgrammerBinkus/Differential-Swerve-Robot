@@ -36,6 +36,18 @@ def test_the_course_trace_has_a_row_per_loop_and_no_drive_when_steering_only(tmp
     assert set(result.raw_span) == set(MODULE_NAMES)
 
 
+def test_a_skipped_wheel_gets_no_power_and_no_score(tmp_path):
+    config, hardware = sim()
+    path = tmp_path / "trace.csv"
+    result = real_steering.run(config, hardware, log=lambda _: None, trace_path=str(path), skip=("FR",),
+                               sleep=lambda _: None)
+    with open(path) as f:
+        rows = list(csv.DictReader(f))
+    assert all(float(row["FR_a"]) == 0.0 and float(row["FR_b"]) == 0.0 for row in rows)
+    assert any(float(row["FL_a"]) != 0.0 for row in rows)
+    assert result.scores["FR"] == [] and result.average("FR") is None and "FR" not in result.raw_span
+
+
 def fake_result(error, span=100, stuck=False):
     scores = {n: [{"settle_s": 0.5, "error_deg": error}] for n in MODULE_NAMES}
     return CourseResult(scores, stalls={n: 0 for n in MODULE_NAMES}, stuck={n: stuck for n in MODULE_NAMES},

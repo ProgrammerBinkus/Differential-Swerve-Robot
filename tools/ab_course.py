@@ -81,7 +81,7 @@ def summary(results: dict[str, list[CourseResult]]) -> list[str]:
 
 
 def compare(base: dict[str, Any], hardware, variants: list[str], rounds: int, *, steer_only: bool = False,
-            trace_dir: Optional[str] = None, log: Callable[[str], None] = print,
+            trace_dir: Optional[str] = None, skip: tuple[str, ...] = (), log: Callable[[str], None] = print,
             course: Callable[..., CourseResult] = run, sleep: Callable[[float], None] = time.sleep,
             rest_s: float = REST_S) -> dict[str, list[CourseResult]]:
     results: dict[str, list[CourseResult]] = {v: [] for v in variants}
@@ -91,7 +91,8 @@ def compare(base: dict[str, Any], hardware, variants: list[str], rounds: int, *,
             apply_overrides(config, variant.split())
             hardware.apply_tuning(config)
             trace = os.path.join(trace_dir, f"r{round_no}-v{index + 1}.csv") if trace_dir else None
-            result = course(config, hardware, log=lambda _line: None, steer_only=steer_only, trace_path=trace)
+            result = course(config, hardware, log=lambda _line: None, steer_only=steer_only, trace_path=trace,
+                            skip=skip)
             results[variant].append(result)
             averages = "  ".join(f"{n} {result.average(n):3.0f}" if result.average(n) is not None else f"{n}   -"
                                  for n in MODULE_NAMES)
@@ -111,6 +112,7 @@ def main() -> None:
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--steer-only", action="store_true", help="aim the wheels without rolling them")
     parser.add_argument("--trace-dir", help="keep a trace of every run in this folder")
+    parser.add_argument("--skip", nargs="*", default=[], choices=MODULE_NAMES, help="wheels to leave unpowered")
     parser.add_argument("--yes", action="store_true", help="skip the wheels-off-the-ground question")
     args = parser.parse_args()
     from robot.hardware import open_hardware
@@ -128,7 +130,7 @@ def main() -> None:
         hardware = open_hardware(config, simulate=False)
         try:
             results = compare(config, hardware, args.variants, args.rounds, steer_only=args.steer_only,
-                              trace_dir=args.trace_dir)
+                              trace_dir=args.trace_dir, skip=tuple(args.skip))
         finally:
             hardware.stop_all()
             hardware.close()

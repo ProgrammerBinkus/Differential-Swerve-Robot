@@ -199,6 +199,32 @@ its band tops to the other motors' 0.72/0.28 made no difference over 3 interleav
 either way), so its lower tops are not the cause. Twist learning (`twist_learn_rate`, off by default,
 no saved `steer_twist`) is the next thing to try. That test was stopped before it finished.
 
+## Session 2026-12-05 (morning, user away)
+
+**FR stopped steering altogether.** `preflight` passed all four sensor chips, but FR turned only ±2°
+per nudge (the right way each time). `power_scan` found no starting power up to 0.72/0.28 in either
+direction, where it started at about 0.66/0.22 the evening before; FL, BL and BR started at
+0.60-0.69 as usual. The pin settings were identical to the previous night's backup. FR's motors sit
+on two different boards (M4 on HB2 A, M5 on HB3 B) whose other channels still drive FL and BR, so a
+board or power fault would need two channels failing at once. The likeliest cause is mechanical
+binding in the FR module (FR was already the weakest wheel, and FL had friction the night before
+that went away after turning it by hand). Not checked by hand yet. FR was left unpowered for the
+rest of the session (`--skip FR`) so it wasn't stalled over and over.
+
+**Integral term, 4 interleaved rounds (FR off), average error in degrees:**
+
+| Setting | FL | BL | BR | All 3 |
+|---|---|---|---|---|
+| saved (`steer_ki` 0) | 14.8 | 7.8 | 16.0 | 12.8 |
+| `steer_ki=2 steer_izone_deg=40` | 15.0 | 6.0 | 15.3 | 12.1 |
+| `steer_ki=5 steer_izone_deg=40` | 25.3 | 14.5 | 29.0 | 22.9 |
+
+kI 5 is clearly worse. kI 2 is the same as the saved settings within the noise, so nothing was
+changed on the Pi. Errors rose for every setting from round 1 to round 4 (FL 9 → 23 on the saved
+settings), over about 4 minutes of steering: the same drift as on 2026-12-04, still unexplained.
+In round 4 all four encoders stopped answering at once for a moment and came back (the I2C freeze
+again). The test was stopped by the user after round 4 of 5.
+
 ## Stuck sensor (robot code, 2026-12-05)
 
 A jammed wheel still flexes a count or two under a hard push; a locked-up chip repeats exactly the

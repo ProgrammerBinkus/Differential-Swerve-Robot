@@ -26,7 +26,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
-from common.config import MOTOR_IDS, motor_band
+from common.config import MODULE_NAMES, MOTOR_IDS, motor_band
 from robot.swerve.drivetrain import Drivetrain
 from robot.swerve.mixing import RateLimiter
 from tools.sim_steering import COURSE, DT, _score
@@ -79,10 +79,14 @@ def apply_overrides(config: dict[str, Any], overrides: list[str]) -> None:
 
 
 def run(config: dict[str, Any], hardware, log: Callable[[str], None] = print, *, steer_only: bool = False,
-        trace_path: Optional[str] = None, sleep: Callable[[float], None] = time.sleep,
+        trace_path: Optional[str] = None, skip: tuple[str, ...] = (), sleep: Callable[[float], None] = time.sleep,
         now: Callable[[], float] = time.monotonic) -> CourseResult:
+    """One course run. Wheels named in ``skip`` keep their motors off the whole time (scored as no data)."""
     drivetrain = Drivetrain.from_config(hardware, config)
     drivetrain.apply_tuning(config["tuning"])
+    for m in drivetrain.modules:
+        if m.name in skip:
+            m.output = lambda _drive, _steer, m=m: m.stop()     # type: ignore[method-assign]
     limiters = [RateLimiter(config["tuning"]["accel_limit"]) for _ in range(3)]
     modules = drivetrain.modules
     result = CourseResult({m.name: [] for m in modules})
@@ -109,7 +113,7 @@ def run(config: dict[str, Any], hardware, log: Callable[[str], None] = print, *,
                     if m.raw is not None:
                         lo_hi = raw_range.setdefault(m.name, [m.raw, m.raw])
                         lo_hi[0], lo_hi[1] = min(lo_hi[0], m.raw), max(lo_hi[1], m.raw)
-                    if m.target_rad is not None and m.ready:
+                    if m.target_rad is not None and m.ready and m.name not in skip:
                         history[m.name].append((step * DT, m.angle_rad, m.target_rad))
                 if writer:
                     writer.writerow([round(t_run + step * DT, 3), label] + [v for m in modules for v in m.trace_row()])
@@ -139,8 +143,9 @@ def run(config: dict[str, Any], hardware, log: Callable[[str], None] = print, *,
         result.stuck[m.name] = m.sensor_stuck
         result.faults[m.name] = m.fault
         result.dropouts[m.name] = m.dropouts
-        lo, hi = raw_range.get(m.name, (0, 0))
-        result.raw_span[m.name] = hi - lo
+        if m.name not in skip:      # a skipped wheel never moves, so its reading says nothing
+            lo, hi = raw_range.get(m.name, (0, 0))
+            result.raw_span[m.name] = hi - lo
     for name in result.frozen():
         log(f"WARNING: {name}'s reading never changed in the whole run: its sensor chip may be stuck "
             "(see tools.preflight)")
@@ -152,6 +157,7 @@ def main() -> None:
     parser.add_argument("overrides", nargs="*", help="key=value: a tuning key, or fwd_start/fwd_top/rev_start/rev_top")
     parser.add_argument("--steer-only", action="store_true", help="aim the wheels without rolling them")
     parser.add_argument("--trace", help="write every loop to this CSV file")
+    parser.add_argument("--skip", nargs="*", default=[], choices=MODULE_NAMES, help="wheels to leave unpowered")
     parser.add_argument("--yes", action="store_true", help="skip the wheels-off-the-ground question")
     args = parser.parse_args()
     from robot.hardware import open_hardware
@@ -165,7 +171,7 @@ def main() -> None:
         hardware = open_hardware(config, simulate=False)
         hardware.apply_tuning(config)
         try:
-            run(config, hardware, steer_only=args.steer_only, trace_path=args.trace)
+            run(config, hardware, steer_only=args.steer_only, trace_path=args.trace, skip=tuple(args.skip))
         finally:
             hardware.stop_all()
             hardware.close()
