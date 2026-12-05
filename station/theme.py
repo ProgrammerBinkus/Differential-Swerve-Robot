@@ -34,7 +34,6 @@ WIRE_MOTOR = "#D4A373"
 OK = "#69DB7C"
 WARN = "#FFB454"
 ERROR = "#FF6B6B"
-GHOST = "#6CB4FF"      # the comparison robot on the field view (dashed)
 
 # Fonts are filled in by apply_theme() from what is installed: Bahnschrift
 # Condensed stands in for the sheet's Barlow Condensed on Windows.

@@ -81,6 +81,11 @@ TUNING_FIELDS = (
     TuningField("twist_learn_rate", "Twist learning rate", 0.0, 2.0, 0.0, "/s", 0.05,
                 "While driving, each wheel learns the steady steering push that cancels its two motors pushing "
                 "unequally (its twist), and applies it up front. Learned values show in the log on disable. 0: off."),
+    TuningField("course_keeping", "Course keeping", 0.0, 3.0, 0.5, "", 0.1,
+                "While any wheel is still turning toward its angle, every wheel slows down to match, so the "
+                "robot keeps to the commanded direction instead of being pulled off it. All drives are multiplied "
+                "by cos(worst wheel's error) to this power: 0.5 (the default) waits a little (a wheel 30 degrees off "
+                "slows everyone to 93%), 1 to 3 wait more. 0: off."),
     TuningField("dropout_hold", "Hold through dropouts", 0.0, 1.0, 0.0, "", 1.0,
                 "1: while a wheel's encoder has no fresh reading, keep its drive and the steering push that was "
                 "holding its angle, instead of letting it coast off. It never steers on the stale angle. 0: coast."),

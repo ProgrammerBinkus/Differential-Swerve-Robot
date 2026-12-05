@@ -12,10 +12,6 @@ half is drawn dimmer.
 Position comes from the simulator; the real robot has no drive encoders, so
 it cannot measure where it is. It is then drawn at the center with its true
 heading, and a note says so.
-
-A second robot, dashed, can be drawn beside it: a comparison simulator given the
-same commands (station/ghost.py). It starts where the robot is and shows where
-it should have got to.
 """
 
 from __future__ import annotations
@@ -63,10 +59,6 @@ class FieldView(tk.Canvas):
         self._pose: Optional[tuple[float, float]] = None
         self._module_offset_m = 0.11
         self._imu_status: Optional[str] = None
-        self._ghost: Optional[dict[str, Any]] = None
-        self._ghost_pose: Optional[tuple[float, float]] = None
-        self._ghost_epoch: Optional[int] = None
-        self._ghost_trail: deque[tuple[float, float, float]] = deque(maxlen=TRAIL_POINTS)
         self.bind("<Configure>", lambda _e: self._redraw())
         self.bind("<MouseWheel>", self._on_wheel)
 
@@ -96,29 +88,9 @@ class FieldView(tk.Canvas):
         self._expire_trail(now)
         self._redraw()
 
-    def update_ghost(self, ghost: Optional[dict[str, Any]]) -> None:
-        """The comparison robot: ``{"modules", "heading", "pose", "label"}``, or ``None`` for none.
-
-        Drawn on the next :meth:`update_state`.
-        """
-        self._ghost = ghost if ghost and ghost.get("heading") is not None else None
-        pose = ghost.get("pose") if self._ghost else None
-        if pose is None:
-            self._ghost_pose = None
-            self._ghost_trail.clear()
-            return
-        if pose.get("epoch") != self._ghost_epoch:     # it was put back on the robot: a new path
-            self._ghost_epoch = pose.get("epoch")
-            self._ghost_trail.clear()
-        point = (pose["x"], pose["y"])
-        if not self._ghost_trail or math.dist(point, self._ghost_trail[-1][:2]) >= TRAIL_MIN_STEP_M:
-            self._ghost_trail.append((*point, self._clock()))
-        self._ghost_pose = point
-
     def _expire_trail(self, now: float) -> None:
-        for trail in (self._trail, self._ghost_trail):
-            while trail and now - trail[0][2] > TRAIL_SECONDS:
-                trail.popleft()
+        while self._trail and now - self._trail[0][2] > TRAIL_SECONDS:
+            self._trail.popleft()
 
     # --------------------------------------------------------------- drawing
 
@@ -142,16 +114,12 @@ class FieldView(tk.Canvas):
         self._draw_grid(width, height, scale, center, screen)
         self._draw_landmarks(screen, scale)
         self._draw_trail(screen)
-        self._draw_ghost_trail(screen)
         if self._heading is None:
             reason = {"absent": "NO IMU FOUND", "fault": "IMU NOT ANSWERING",
                       "calibrating": "GYRO CALIBRATING: KEEP THE ROBOT STILL"}.get(self._imu_status or "", "NO DATA")
             self.create_text(width / 2, height / 2, text=reason, fill=theme.MUTED, font=theme.display_font(16))
         else:
-            self._draw_robot(screen, scale, self._pose or (0.0, 0.0), self._heading, self._modules)
-        if self._ghost is not None and self._ghost_pose is not None:
-            self._draw_robot(screen, scale, self._ghost_pose, self._ghost["heading"], self._ghost.get("modules") or {},
-                             ghost=True)
+            self._draw_robot(screen, scale)
         self._draw_overlay(width, height)
 
     def _draw_trail(self, screen) -> None:
@@ -166,11 +134,6 @@ class FieldView(tk.Canvas):
             if len(segment) > 1:
                 self.create_line(*[c for x, y, _t in segment for c in screen(x, y)], fill=color, width=2,
                                  smooth=True, capstyle="round", joinstyle="round")
-
-    def _draw_ghost_trail(self, screen) -> None:
-        if self._ghost is not None and len(self._ghost_trail) > 1:
-            self.create_line(*[c for x, y, _t in self._ghost_trail for c in screen(x, y)], fill=theme.GHOST,
-                             width=1, dash=(4, 4), smooth=True)
 
     def _draw_grid(self, width, height, scale, center, screen) -> None:
         half_x, half_y = height / scale / 2 + GRID_M, width / scale / 2 + GRID_M
@@ -199,26 +162,23 @@ class FieldView(tk.Canvas):
         self.create_line(left, ds_y, right, ds_y, fill=theme.INK, width=max(3, 0.05 * scale), capstyle="round")
         self.create_text((left + right) / 2, ds_y + 12, text="DRIVER STATION", fill=theme.INK, font=small)
 
-    def _draw_robot(self, screen, scale, pose: tuple[float, float], heading: float, modules: dict[str, Any],
-                    ghost: bool = False) -> None:
-        """The chassis, its wheels and their drive arrows. ``ghost``: the comparison, dashed and unfilled."""
+    def _draw_robot(self, screen, scale) -> None:
+        pose = self._pose or (0.0, 0.0)
+        heading = self._heading
+
         def field_point(u: float, v: float) -> tuple[float, float]:
             return screen(*robot_to_field(*self._part_to_robot(u, v), pose, heading))
 
         outline = chassis_outline()
         points = [c for i in range(0, len(outline), 2) for c in field_point(outline[i], outline[i + 1])]
-        marker = (*field_point(500, 40), *field_point(470, 95), *field_point(530, 95))
-        if ghost:
-            self.create_polygon(points, smooth=True, fill="", outline=theme.GHOST, width=1.5, dash=(6, 4))
-            self.create_polygon(*marker, fill="", outline=theme.GHOST, width=1.5)
-        else:
-            self.create_polygon(points, smooth=True, fill=theme.PAPER, outline=theme.RULE, width=1.5)
-            # Front marker, so the heading reads at a glance.
-            self.create_polygon(*marker, fill=theme.INK, outline="")
+        self.create_polygon(points, smooth=True, fill=theme.PAPER, outline=theme.RULE, width=1.5)
+        # Front marker, so the heading reads at a glance.
+        self.create_polygon(*field_point(500, 40), *field_point(470, 95), *field_point(530, 95),
+                            fill=theme.INK, outline="")
 
         per_m = self._units_per_meter()
         for name in MODULE_NAMES:
-            module = modules.get(name)
+            module = self._modules.get(name)
             if not module or module.get("angle") is None:
                 continue
             cx, cy = robot_to_field(*self._part_to_robot(*MODULE_CENTERS[name]), pose, heading)
@@ -226,11 +186,8 @@ class FieldView(tk.Canvas):
             ux, uy = math.cos(angle), math.sin(angle)
             wheel = self._rounded_wheel(cx, cy, ux, uy, _WHEEL_HALF_LENGTH / per_m, _WHEEL_HALF_WIDTH / per_m,
                                         _WHEEL_CORNER / per_m)
-            corners = [c for point in wheel for c in screen(*point)]
-            if ghost:
-                self.create_polygon(corners, fill="", outline=theme.GHOST, width=1.4, dash=(4, 3))
-                continue
-            self.create_polygon(corners, fill=theme.FAINT, outline=theme.ERROR if module.get("fault") else theme.INK,
+            self.create_polygon([c for point in wheel for c in screen(*point)],
+                                fill=theme.FAINT, outline=theme.ERROR if module.get("fault") else theme.INK,
                                 width=1.6)
             drive = module.get("drive", 0.0)
             if abs(drive) > 0.01:
@@ -261,35 +218,12 @@ class FieldView(tk.Canvas):
         if self._heading is not None:
             lines.append(f"heading {round(self._heading):+d}°")
         self.create_text(12, height - 12, text="\n".join(lines), anchor="sw", fill=theme.INK, font=mono)
-        comparison = self.comparison_text()
-        if comparison:
-            self.create_text(12, 14, anchor="nw", fill=theme.GHOST, font=theme.FONT_SMALL, text=comparison)
         if self._pose is None and self._heading is not None:
             self.create_text(width - 12, height - 12, anchor="se", justify="right", fill=theme.WARN,
                              font=theme.FONT_SMALL,
                              text="No position: the robot has no drive encoders.\nShowing heading only.")
         self.create_text(width - 12, 14, anchor="ne", fill=theme.MUTED, font=theme.FONT_SMALL,
                          text=f"{self._span_m:.1f} m across · scroll to zoom")
-
-    def comparison_text(self) -> str:
-        """The dashed robot's legend: what it is, and how far it is from the robot."""
-        if self._ghost is None or self._ghost_pose is None:
-            return ""
-        text = f"Dashed: the {self._ghost['label']} on the same inputs"
-        gaps = []
-        if self._pose is not None:
-            gaps.append(f"{math.dist(self._pose, self._ghost_pose):.2f} m away")
-        if self._heading is not None:
-            gaps.append(f"heading {(self._ghost['heading'] - self._heading + 180) % 360 - 180:+.0f}°")
-        ghost_modules = self._ghost.get("modules") or {}
-        apart = []
-        for name, real in self._modules.items():
-            other = ghost_modules.get(name)
-            if real and other and real.get("angle") is not None and other.get("angle") is not None:
-                apart.append(abs((other["angle"] - real["angle"] + 180) % 360 - 180))
-        if apart:
-            gaps.append(f"wheels up to {max(apart):.0f}° apart")
-        return text + ("\n" + "  ·  ".join(gaps) if gaps else "")
 
     def _on_wheel(self, event: tk.Event) -> None:
         factor = 0.85 if event.delta > 0 else 1 / 0.85

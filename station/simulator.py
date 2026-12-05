@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from typing import IO, Optional
 
-from common.protocol import TCP_PORT, UDP_PORT
+from common.protocol import UDP_PORT
 from station.settings import DATA_DIR
 from station.windows import IS_WINDOWS, LOG_DIR, ChildJob
 
@@ -34,11 +34,11 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _CREATE_NO_WINDOW = 0x08000000
 
 
-def robot_ports_in_use(port: int = UDP_PORT) -> bool:
+def robot_ports_in_use() -> bool:
     """True if something on this computer (a simulator started by hand, say) already has the robot's port."""
     probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        probe.bind(("", port))
+        probe.bind(("", UDP_PORT))
     except OSError:
         return True
     finally:
@@ -46,10 +46,8 @@ def robot_ports_in_use(port: int = UDP_PORT) -> bool:
     return False
 
 
-def simulator_command(config_path: Path, realistic: bool = False,
-                      ports: tuple[int, int] = (UDP_PORT, TCP_PORT)) -> list[str]:
-    extra = ["--udp-port", str(ports[0]), "--tcp-port", str(ports[1])] if ports != (UDP_PORT, TCP_PORT) else []
-    extra += ["--realistic"] if realistic else []
+def simulator_command(config_path: Path, realistic: bool = False) -> list[str]:
+    extra = ["--realistic"] if realistic else []
     if getattr(sys, "frozen", False):
         return [sys.executable, RUN_SIMULATOR_FLAG, "--config", str(config_path), *extra]
     return [sys.executable, str(_PROJECT_ROOT / "main.py"), "robot", "--sim", "--config", str(config_path), *extra]
@@ -61,10 +59,7 @@ class LocalSimulator:
     PORT_RELEASE_TIMEOUT_S = 0.5
 
     def __init__(self, config_path: Path = SIMULATOR_CONFIG_PATH, realistic: bool = False,
-                 realistic_config_path: Path = REALISTIC_SIMULATOR_CONFIG_PATH,
-                 ports: tuple[int, int] = (UDP_PORT, TCP_PORT), log_path: Optional[Path] = None) -> None:
-        self.ports = ports
-        self._log_path = log_path or SIMULATOR_LOG_PATH
+                 realistic_config_path: Path = REALISTIC_SIMULATOR_CONFIG_PATH) -> None:
         self._ideal_config_path = config_path
         self._realistic_config_path = realistic_config_path
         self.realistic = realistic
@@ -82,10 +77,6 @@ class LocalSimulator:
         self._config_path = self._realistic_config_path if realistic else self._ideal_config_path
 
     @property
-    def config_path(self) -> Path:
-        return self._config_path
-
-    @property
     def running(self) -> bool:
         return self._process is not None and self._process.poll() is None
 
@@ -94,15 +85,14 @@ class LocalSimulator:
         kind = "realistic simulator" if self.realistic else "simulator"
         if self.running:
             return f"Built-in {kind} already running"
-        if robot_ports_in_use(self.ports[0]):
+        if robot_ports_in_use():
             return "Using the simulator already running on this computer"
         try:
             self._config_path.parent.mkdir(parents=True, exist_ok=True)
-            self._log_path.parent.mkdir(parents=True, exist_ok=True)
-            self._log_file = open(self._log_path, "ab")
+            SIMULATOR_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+            self._log_file = open(SIMULATOR_LOG_PATH, "ab")
             self._process = subprocess.Popen(
-                simulator_command(self._config_path, self.realistic, self.ports), cwd=str(_PROJECT_ROOT),
-                stdin=subprocess.DEVNULL,
+                simulator_command(self._config_path, self.realistic), cwd=str(_PROJECT_ROOT), stdin=subprocess.DEVNULL,
                 stdout=self._log_file, stderr=subprocess.STDOUT,
                 creationflags=_CREATE_NO_WINDOW if IS_WINDOWS else 0,
             )
@@ -120,7 +110,7 @@ class LocalSimulator:
             return None
         code = self._process.returncode
         self._cleanup()
-        return f"The built-in simulator stopped (exit code {code}). Details: {self._log_path}"
+        return f"The built-in simulator stopped (exit code {code}). Details: {SIMULATOR_LOG_PATH}"
 
     def stop(self) -> None:
         if self._process is None:
@@ -136,7 +126,7 @@ class LocalSimulator:
         # Closing the job ends the simulator's own child too, a moment later. Wait (briefly) for it to
         # let go of the robot ports, so an immediate restart doesn't mistake it for a running simulator.
         deadline = time.monotonic() + self.PORT_RELEASE_TIMEOUT_S
-        while robot_ports_in_use(self.ports[0]) and time.monotonic() < deadline:
+        while robot_ports_in_use() and time.monotonic() < deadline:
             time.sleep(0.02)
 
     def _cleanup(self) -> None:

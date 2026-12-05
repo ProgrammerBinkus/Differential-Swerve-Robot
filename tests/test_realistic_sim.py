@@ -158,7 +158,7 @@ def test_main_seeds_the_realistic_config_once(tmp_path, monkeypatch):
     started = []
 
     class FakeRobot:
-        def __init__(self, path, simulate, realistic=False, **ports):
+        def __init__(self, path, simulate, realistic=False):
             started.append((simulate, realistic))
 
         def run(self):

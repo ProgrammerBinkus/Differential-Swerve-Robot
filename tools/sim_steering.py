@@ -18,6 +18,9 @@ and, for the whole robot on every move that doesn't ask it to turn:
 
 * drift: how fast the robot turned anyway over the last second of the move (deg/s), as unequal
   wheels make it do. The heading hold (tuning heading_hold_kp) is there to cancel this.
+* off course: how far the robot went sideways to the commanded direction over the whole move (m),
+  mostly while wheels were still turning toward a new direction (tuning course_keeping)
+* speed: how far it went along the commanded direction, as a share of what the command asked for
 
 Each run is repeated with several random seeds (start angles and encoder noise differ), and the
 summary is the average over every wheel, move and seed. Lower is better everywhere.
@@ -96,6 +99,7 @@ def run_course(config: dict[str, Any], realistic: bool, seed: int, laps: int = 1
             steps = int(seconds / DT)
             history: dict[str, list[tuple[float, float]]] = {m.name: [] for m in drivetrain.modules}
             heading_at_1s = None
+            sideways = along = asked = 0.0
             for step in range(steps):
                 clock.now += DT
                 hardware.step(DT)
@@ -104,18 +108,28 @@ def run_course(config: dict[str, Any], realistic: bool, seed: int, laps: int = 1
                 cvx, cvy, comega = (lim.calculate(v, DT) for lim, v in zip(limiters, (vx, vy, omega)))
                 comega = hold.update(cvx, cvy, comega, hardware.imu.heading_deg, DT)
                 drivetrain.drive(cvx, cvy, comega)
+                speed = math.hypot(cvx, cvy)
+                if omega == 0.0 and speed > 1e-6:
+                    ux, uy = cvx / speed, cvy / speed            # the commanded direction (robot frame)
+                    ax, ay = plant.chassis_vx_mps, plant.chassis_vy_mps
+                    along += (ax * ux + ay * uy) * DT
+                    sideways += (-ax * uy + ay * ux) * DT
+                    asked += speed * drivetrain.max_speed_mps * DT
                 if step == steps - int(1.0 / DT):
                     heading_at_1s = plant.chassis_heading_rad
                 for module in drivetrain.modules:
                     if module.target_rad is not None:
                         history[module.name].append((step * DT, module.angle_rad, module.target_rad))
-            drift = None
+            drift = off_course = speed_share = None
             if omega == 0.0 and heading_at_1s is not None:
                 drift = abs(math.degrees(plant.chassis_heading_rad - heading_at_1s))   # over 1 s: deg/s
+            if omega == 0.0 and asked > 0.0:
+                off_course, speed_share = abs(sideways), along / asked
             if lap < len(COURSE) * (laps - 1):
                 continue                          # earlier laps only warm up what the robot learns
             for name, rows in history.items():
-                results.append({**_score(rows, seconds), "drift_dps": drift})
+                results.append({**_score(rows, seconds), "drift_dps": drift, "off_course_m": off_course,
+                                "speed_share": speed_share})
         return results
     finally:
         motor_module.time.monotonic = real_monotonic
@@ -144,10 +158,12 @@ def _score(rows: list[tuple[float, float, float]], seconds: float) -> dict[str, 
 
 
 def summarize(results: list[dict[str, float]]) -> dict[str, float]:
-    keys = [k for k in results[0] if k != "drift_dps"]
+    robot_wide = ("drift_dps", "off_course_m", "speed_share")
+    keys = [k for k in results[0] if k not in robot_wide]
     summary = {k: statistics.fmean(r[k] for r in results) for k in keys}
-    drifts = [r["drift_dps"] for r in results if r["drift_dps"] is not None]
-    summary["drift_dps"] = statistics.fmean(drifts) if drifts else 0.0
+    for key in robot_wide:
+        values = [r[key] for r in results if r.get(key) is not None]
+        summary[key] = statistics.fmean(values) if values else 0.0
     summary["worst_error_deg"] = max(r["error_deg"] for r in results)
     summary["unsettled_pct"] = 100.0 * sum(r["settle_s"] >= 1.49 for r in results) / len(results)
     return summary
@@ -164,7 +180,8 @@ def format_summary(summary: dict[str, float]) -> str:
     return (f"settle {summary['settle_s']:.2f} s   error {summary['error_deg']:.1f} deg "
             f"(worst {summary['worst_error_deg']:.1f})   wobble {summary['wobble_deg']:.1f} deg   "
             f"overshoot {summary['overshoot_deg']:.1f} deg   never settled {summary['unsettled_pct']:.0f}%   "
-            f"drift {summary['drift_dps']:.1f} deg/s")
+            f"drift {summary['drift_dps']:.1f} deg/s   off course {summary['off_course_m']:.3f} m   "
+            f"speed {summary['speed_share']:.0%}")
 
 
 def main(argv: list[str] | None = None) -> int:

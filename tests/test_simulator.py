@@ -29,7 +29,7 @@ def test_switching_kind_uses_its_own_config_file(tmp_path, monkeypatch):
     import subprocess
 
     from station import simulator
-    monkeypatch.setattr(simulator, "robot_ports_in_use", lambda port=0: False)
+    monkeypatch.setattr(simulator, "robot_ports_in_use", lambda: False)
     monkeypatch.setattr(simulator, "SIMULATOR_LOG_PATH", tmp_path / "sim.log")
     commands = []
 
@@ -49,7 +49,7 @@ def test_a_failed_launch_reports_instead_of_crashing(tmp_path, monkeypatch):
     import subprocess
 
     from station import simulator
-    monkeypatch.setattr(simulator, "robot_ports_in_use", lambda port=0: False)
+    monkeypatch.setattr(simulator, "robot_ports_in_use", lambda: False)
     monkeypatch.setattr(simulator, "SIMULATOR_LOG_PATH", tmp_path / "sim.log")
 
     def refuse(*args, **kwargs):

@@ -167,6 +167,18 @@ motors' profiles need refitting. Once every wheel reads "close", the sim's score
 Traces now hold every control loop (200 a second). Older ones (50 a second) miss burst-mode pulses, so
 replay them only for stretches with burst mode off.
 
+## Course keeping (on by default, gently)
+
+**Course keeping** (default 0.5) slows every wheel while any one is still turning toward its angle, so
+a lagging wheel can't pull the robot off the commanded direction: all drives are multiplied by
+cos(worst wheel's error) to this power. On the Real-motor sim (`tools.sim_steering`, which now also
+reports "off course", sideways metres per move, and "speed"), it cut sideways drift by about 15% with the
+old slower steering, but made no difference with steer limit 0.7 and hold through dropouts (2.8 cm a move
+either way): those wheels already line up fast. Most of the drift left is the robot still carrying its
+old speed into a new direction, which no wheel setting can cancel without drive encoders. It is on at a
+gentle 0.5 (a wheel 30° off slows everyone to 93%; under 1% speed lost on the sim course). Raise it to 2
+or 3 if the robot visibly swerves when changing direction; 0 turns it off.
+
 ## Going back
 
 Set any value back to what you wrote down (the off values are 0, except kP, kD and the limit). Nothing

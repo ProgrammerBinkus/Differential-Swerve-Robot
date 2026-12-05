@@ -74,6 +74,9 @@ class DiffSwerveModule:
         # angle), kept on while the encoder has no fresh reading.
         self._hold_steer = 0.0
         self._settled = False   # the wheel was within HOLD_MAX_ERROR of its target on the last good reading
+        # How well the wheel points where it should roll: cos of its angle error (1 when on target or not
+        # rolling). The drivetrain's course keeping slows every wheel to the worst one's.
+        self.alignment = 1.0
         self._period_s = period_s
 
         self.raw: Optional[int] = None
@@ -166,6 +169,7 @@ class DiffSwerveModule:
 
     def plan(self, desired: SwerveModuleState, max_speed_mps: float) -> tuple[float, float]:
         """(drive, steer) toward a wanted state. ``desired`` is modified in place."""
+        self.alignment = 1.0
         holding = self.ready and self.stale and self._dropout_hold
         if not self.ready or (self.stale and not holding):
             return 0.0, 0.0
@@ -181,7 +185,10 @@ class DiffSwerveModule:
                 desired.angle = desired.angle.rotateBy(Rotation2d(math.pi))
             # Do not push while still turning toward the target, and never backward while more than
             # 90 degrees off (possible after a one-way flip).
-            desired.speed *= max(0.0, math.cos(_wrap(desired.angle.radians() - current.radians())))
+            alignment = max(0.0, math.cos(_wrap(desired.angle.radians() - current.radians())))
+            desired.speed *= alignment
+            if not self.stale:
+                self.alignment = alignment
             self._target_rad = desired.angle.radians()
             drive = desired.speed / max_speed_mps
         if holding:
@@ -274,15 +281,6 @@ class DiffSwerveModule:
             self._target_rad = self.angle_rad
         self._pid.reset()
         self._hold_steer = 0.0
-
-    def place(self, angle_rad: float) -> None:
-        """Simulator only: the plant has just put this wheel at ``angle_rad``; follow it and hold it there."""
-        raw = self._encoder.read_raw()
-        self._tracker.place(raw, angle_rad)
-        self.raw = raw
-        self._read_errors = 0
-        self.fault = False
-        self.hold_current_angle()
 
     def rezero(self) -> int:
         """Make the current position zero. Returns the new encoder offset."""

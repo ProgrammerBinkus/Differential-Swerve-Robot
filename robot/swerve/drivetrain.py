@@ -73,6 +73,7 @@ class Drivetrain:
         self.max_omega_rad_s = min(self.max_speed_mps / self._module_radius_m,
                                    math.radians(tuning["max_turn_dps"]))
         self._home_tolerance_rad = math.radians(tuning["home_tolerance_deg"])
+        self._course_keeping = tuning["course_keeping"]
         for module in self.modules:
             module.apply_tuning(tuning)
 
@@ -97,7 +98,22 @@ class Drivetrain:
         states = self._kinematics.toSwerveModuleStates(speeds)
         states = SwerveDrive4Kinematics.desaturateWheelSpeeds(states, self.max_speed_mps)
         plans = [module.plan(state, self.max_speed_mps) for module, state in zip(self.modules, states)]
+        factor = self.course_factor()
+        if factor < 1.0:
+            plans = [(drive * factor, steer) for drive, steer in plans]
         self._output(plans)
+
+    def course_factor(self) -> float:
+        """Course keeping: how much every wheel slows while the worst-aimed one is still turning.
+
+        A wheel off its angle pushes the robot partly sideways and, slowed by its own cosine, less than
+        the others, so the robot is pulled off the commanded direction until it lines up. Slowing all
+        four to match keeps the robot on its line, at the cost of speed during direction changes.
+        """
+        if self._course_keeping <= 0.0:
+            return 1.0
+        worst = min((module.alignment for module in self.modules if module.ready), default=1.0)
+        return worst ** self._course_keeping
 
     def home(self) -> bool:
         """Steer every module to zero. Returns True once every working module is there.
@@ -130,12 +146,6 @@ class Drivetrain:
     def hold_current_angles(self) -> None:
         for module in self.modules:
             module.hold_current_angle()
-
-    def place(self, angles_rad: dict[str, float]) -> None:
-        """Simulator only: follow wheels the plant has just moved (see :meth:`DiffSwerveModule.place`)."""
-        for module in self.modules:
-            if module.name in angles_rad:
-                module.place(angles_rad[module.name])
 
     def rezero(self) -> dict[str, int]:
         """Make every working module's current angle its zero. Returns the new offsets.

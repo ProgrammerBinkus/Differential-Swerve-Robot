@@ -167,13 +167,6 @@ class SimPlant:
             self._make_noise(dt)
         self._write_encoders()
 
-    def place_module(self, name: str, angle_rad: float) -> None:
-        """Put a module's wheel at ``angle_rad``, standing still, and update its encoder."""
-        state = self._states[name]
-        state.angle_rad = angle_rad
-        state.rate_rad_s = state.steer = state.roll = 0.0
-        self._write_encoders()
-
     def _push(self, motor_id: str, output: MotorOutput, sign: float, speed: float) -> float:
         """One motor's push on the differential (module frame) while turning at ``speed``."""
         if output.braking:
