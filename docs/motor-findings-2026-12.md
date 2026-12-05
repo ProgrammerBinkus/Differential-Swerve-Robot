@@ -225,6 +225,30 @@ settings), over about 4 minutes of steering: the same drift as on 2026-12-04, st
 In round 4 all four encoders stopped answering at once for a moment and came back (the I2C freeze
 again). The test was stopped by the user after round 4 of 5.
 
+**Rolling gain and twist learning, 2 interleaved rounds (FR off):** saved 12.3°, `steer_kp_rolling=1.5`
+28.2° (clearly worse), `twist_learn_rate=1` 13.6° (no gain). Nothing changed. That run stopped itself
+when FL's encoder dropped out for over a second (the I2C freeze); FL's chip checked fine afterwards,
+so `ab_course` now only reports a brief dropout and stops only for a stuck reading.
+
+**The slide over a session is about rest, not settings.** Blocks of 5 back-to-back runs, each after
+a 4-5 minute rest (FR off; error in degrees, FL / BL / BR):
+
+| Block | Round 1 | Round 5 | Block average |
+|---|---|---|---|
+| Saved settings | 2 / 1 / 14 | 8 / 11 / 21 | 11.0 |
+| 2 runs after a 5-minute rest | 1 / 2 / 3 | (round 2) 5 / 4 / 2 | **2.8** |
+| `steer_limit=0.7` | 7 / 5 / 5 | 23 / 9 / 6 | 11.4 |
+| Band tops 0.69 / 0.25 | 9 / 1 / 17 | 13 / 7 / 26 | 10.3 |
+| **Steering only, no rolling** | 9 / 5 / 21 | 1 / 3 / 5 | 10.7 (FL 5.0, BL 4.7, BR 22.5) |
+
+Traces (`--trace-dir`) show what a bad run is: the steering command at full (~1.0, or 0.7 with the
+lower limit) while the wheel doesn't move at all (median 0 deg/s over the far-off loops), against
+80-340 deg/s in good runs. Asking for less peak power didn't stop it. With steering only, FL and BL
+stayed good for all 5 runs: their slide comes from steering *while rolling*. BR stuck often even
+steering only (99% of one run far off with full push, 3 stall cut-offs in the block), the way FR
+looked the evening before it stopped altogether. Motor tests were stopped there to avoid stalling BR
+further, until FR and BR have been turned by hand.
+
 ## Stuck sensor (robot code, 2026-12-05)
 
 A jammed wheel still flexes a count or two under a hard push; a locked-up chip repeats exactly the

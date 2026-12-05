@@ -93,6 +93,9 @@ def test_ab_course_stops_when_a_sensor_reading_never_changes():
 def test_ab_course_stops_when_the_stuck_sensor_check_fires():
     assert "stuck" in ab_course.stop_reason(fake_result(5.0, stuck=True))
     assert ab_course.stop_reason(fake_result(5.0)) is None
+    dropout = fake_result(5.0)
+    dropout.faults["FL"] = True                    # a brief bus dropout: reported, not a reason to stop
+    assert ab_course.stop_reason(dropout) is None
 
 
 def test_preflight_flags_the_chip_that_differs_from_the_others():

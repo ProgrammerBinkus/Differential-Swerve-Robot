@@ -10,7 +10,7 @@ up affects every setting alike. Runs vary a lot on this robot, so judge by the m
 and look at the spread (sd) too: a difference smaller than the spread is noise.
 
 It stops on its own if a wheel's sensor sticks (its reading never changes in a run, or the robot's
-stuck-sensor check fires) or an encoder stops answering: then run ``tools.preflight``.
+stuck-sensor check fires): then run ``tools.preflight``. A brief encoder dropout is only reported.
 ``--trace-dir`` keeps a trace of every run. Nothing is saved to the robot's settings.
 """
 
@@ -34,10 +34,12 @@ def label_of(variant: str) -> str:
 
 
 def stop_reason(result: CourseResult) -> Optional[str]:
-    """Why the comparison must stop after this run, or None to go on."""
+    """Why the comparison must stop after this run, or None to go on.
+
+    An encoder that stops answering for a moment (the Pi's ~0.5-1 s I2C bus recovery) disables its
+    module until it answers again, so that alone doesn't stop the comparison; a stuck reading does.
+    """
     for name in MODULE_NAMES:
-        if result.faults.get(name):
-            return f"{name}'s encoder stopped answering"
         if result.stuck.get(name):
             return f"{name}'s stuck-sensor check fired"
     frozen = result.frozen()
@@ -97,7 +99,9 @@ def compare(base: dict[str, Any], hardware, variants: list[str], rounds: int, *,
             averages = "  ".join(f"{n} {result.average(n):3.0f}" if result.average(n) is not None else f"{n}   -"
                                  for n in MODULE_NAMES)
             stalls = sum(result.stalls.values())
-            log(f"round {round_no} {label_of(variant)[:30]:30s} {averages}" + (f"   stalls {stalls}" if stalls else ""))
+            faults = [n for n in MODULE_NAMES if result.faults.get(n)]
+            log(f"round {round_no} {label_of(variant)[:30]:30s} {averages}" + (f"   stalls {stalls}" if stalls else "")
+                + (f"   encoder dropout: {', '.join(faults)}" if faults else ""))
             reason = stop_reason(result)
             if reason:
                 log(f"STOPPED: {reason}. Run tools.preflight before going on.")
