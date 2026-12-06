@@ -175,8 +175,9 @@ _DEFAULT_CONFIG: dict[str, Any] = {
                 "B": _hbridge_channel(0, 2, 33, "PWM0-2", "PD23", 22)},
         # HB2's direction wires are swapped from the original plan (one wire was too short to reach),
         # and channel A's moved again from header pin 15 (PK24), whose output stopped working, to pin 13.
-        "HB2": {"A": _hbridge_channel(0, 3, 35, "PWM0-3", "PL12", 13),
-                "B": _hbridge_channel(0, 4, 37, "PWM0-4", "PE12", 24)},
+        # On 2026-12-05 the PWM wires on pins 35 and 37 were swapped too (an FR test) and left that way.
+        "HB2": {"A": _hbridge_channel(0, 4, 37, "PWM0-4", "PL12", 13),
+                "B": _hbridge_channel(0, 3, 35, "PWM0-3", "PE12", 24)},
         # HB3 channel A's direction moved on 2026-11-27 from header pin 18 (PK25) to pin 12 (PL8), on the
         # robot as well: PK25 sits beside the dead PK24, and M6 wasn't reversing.
         "HB3": {"A": _hbridge_channel(0, 5, 32, "PWM0-5", "PL8", 12),
