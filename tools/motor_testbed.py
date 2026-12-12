@@ -1,9 +1,8 @@
 """Bare-bones motor testbed: spin each motor forward, then reverse, and say exactly which pins it sets.
 
-    venv/bin/python -m tools.motor_testbed                 # all 8 motors, forward 80 %, reverse 35 %
+    venv/bin/python -m tools.motor_testbed                 # all 8 motors, 10 s forward 80 %, 10 s reverse 35 %
     venv/bin/python -m tools.motor_testbed M3 M5           # just these motors
     venv/bin/python -m tools.motor_testbed M3 --fwd 90 --rev 45 --seconds 3
-    venv/bin/python -m tools.motor_testbed --seconds 10 --gap 8     # time to read a meter on each
 
 Wheels off the ground. Ctrl+C stops everything at once.
 
@@ -124,8 +123,8 @@ def main() -> None:
     parser.add_argument("motors", nargs="*", default=sorted(MOTORS), help="motors to run (default all)")
     parser.add_argument("--fwd", type=float, default=80.0, help="forward power, percent (default 80)")
     parser.add_argument("--rev", type=float, default=35.0, help="reverse power, percent (default 35)")
-    parser.add_argument("--seconds", type=float, default=2.0, help="seconds each way (default 2)")
-    parser.add_argument("--gap", type=float, default=0.5, help="seconds between motors, e.g. to move meter probes")
+    parser.add_argument("--seconds", type=float, default=10.0, help="seconds each way (default 10)")
+    parser.add_argument("--gap", type=float, default=8.0, help="seconds between motors, to move meter probes (default 8)")
     args = parser.parse_args()
     unknown = [m for m in args.motors if m not in MOTORS]
     if unknown:
