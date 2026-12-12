@@ -3,6 +3,7 @@
     venv/bin/python -m tools.motor_testbed                 # all 8 motors, forward 80 %, reverse 35 %
     venv/bin/python -m tools.motor_testbed M3 M5           # just these motors
     venv/bin/python -m tools.motor_testbed M3 --fwd 90 --rev 45 --seconds 3
+    venv/bin/python -m tools.motor_testbed --seconds 10 --gap 8     # time to read a meter on each
 
 Wheels off the ground. Ctrl+C stops everything at once.
 
@@ -124,6 +125,7 @@ def main() -> None:
     parser.add_argument("--fwd", type=float, default=80.0, help="forward power, percent (default 80)")
     parser.add_argument("--rev", type=float, default=35.0, help="reverse power, percent (default 35)")
     parser.add_argument("--seconds", type=float, default=2.0, help="seconds each way (default 2)")
+    parser.add_argument("--gap", type=float, default=0.5, help="seconds between motors, e.g. to move meter probes")
     args = parser.parse_args()
     unknown = [m for m in args.motors if m not in MOTORS]
     if unknown:
@@ -135,9 +137,11 @@ def main() -> None:
     print("Stopping the robot program so it lets go of the pins ...")
     subprocess.run(["sudo", "systemctl", "stop", "swerve-robot"], check=False)
     try:
-        for motor in args.motors:
+        for i, motor in enumerate(args.motors):
+            if i and args.gap > 1.0:
+                print(f"\n... next: {motor} in {args.gap:.0f} s (move the probes now)", flush=True)
+            time.sleep(args.gap if i else 0.0)
             run_motor(motor, args.fwd / 100.0, args.rev / 100.0, args.seconds)
-            time.sleep(0.5)
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:
