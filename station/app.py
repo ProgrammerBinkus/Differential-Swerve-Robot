@@ -27,7 +27,7 @@ from station.views.motors_tab import MotorsTab
 from station.views.steering_tab import SteeringTab
 from station.views.tuning_tab import TuningTab
 from station.widgets import Segmented, StatusLight, TabBar, TitleBlock
-from station.windows import resource_path
+from station.windows import resource_path, set_window_icon
 
 log = logging.getLogger(__name__)
 
@@ -92,6 +92,8 @@ class StationApp:
         self._window_frame = NativeFrame(root)
         self._was_maximized = False
         self._window_frame.install()  # our own title bar in place of the Windows one, where possible
+        if icon.exists():
+            set_window_icon(int(root.wm_frame(), 16), icon)
 
         self._build()
         self._window_frame.reveal()
