@@ -322,6 +322,13 @@ What you get in `dist\`:
 | `DifferentialSwerveDriverStation-<version>-portable.zip` | That folder zipped. Unzip anywhere and run `DriverStation.exe`. |
 | `DifferentialSwerveDriverStation-<version>-setup.exe` | Installer with Start menu and desktop shortcuts and an uninstaller. Only built if [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed. |
 
+To install the build on this PC without Inno Setup (Start menu and desktop shortcuts, no admin). Close the
+app and run it again after each rebuild:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\install.ps1
+```
+
 Good to know:
 
 - **Windows Firewall:** the first time the app runs, Windows asks whether it can use the network. Allow
