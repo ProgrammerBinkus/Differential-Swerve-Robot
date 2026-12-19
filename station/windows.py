@@ -25,6 +25,7 @@ _ERROR_ALREADY_EXISTS = 183
 _SW_RESTORE = 9
 _WM_SETICON, _ICON_SMALL, _ICON_BIG = 0x0080, 0, 1
 _SM_CXICON, _SM_CXSMICON = 11, 49
+_GCLP_HICON, _GCLP_HICONSM = -14, -34
 _IMAGE_ICON, _LR_LOADFROMFILE = 1, 0x0010
 
 log = logging.getLogger(__name__)
@@ -101,6 +102,8 @@ def set_window_icon(hwnd: int, path: Path) -> None:
     """Give a window the icon file's own images for the taskbar and title bar.
 
     Tk's ``iconbitmap`` stretches the 16-pixel image to fill the taskbar's larger size, which looks blurry.
+    It is replaced on the window, which the Windows taskbar reads, and on the window's class, which
+    other taskbars (such as Bloom) read first.
     """
     if not IS_WINDOWS:
         return
@@ -112,12 +115,16 @@ def set_window_icon(hwnd: int, path: Path) -> None:
     user32.LoadImageW.restype = wintypes.HANDLE
     user32.SendMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
     user32.SendMessageW.restype = ctypes.c_ssize_t
-    for which, metric in ((_ICON_SMALL, _SM_CXSMICON), (_ICON_BIG, _SM_CXICON)):
+    set_class_value = getattr(user32, "SetClassLongPtrW", user32.SetClassLongW)  # 32-bit has only the latter
+    set_class_value.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
+    set_class_value.restype = ctypes.c_size_t
+    for which, metric, class_field in ((_ICON_SMALL, _SM_CXSMICON, _GCLP_HICONSM), (_ICON_BIG, _SM_CXICON, _GCLP_HICON)):
         size = user32.GetSystemMetrics(metric)
         # The icon has to outlive this call; Windows frees it when the app exits.
         icon = user32.LoadImageW(None, str(path), _IMAGE_ICON, size, size, _LR_LOADFROMFILE)
         if icon:
             user32.SendMessageW(hwnd, _WM_SETICON, which, icon)
+            set_class_value(hwnd, class_field, icon)
         else:
             log.warning("Could not load the %d px icon (error %d)", size, ctypes.get_last_error())
 
