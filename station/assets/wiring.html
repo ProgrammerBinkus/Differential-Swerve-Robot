@@ -1,18 +1,18 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Swerve Pin Wiring</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <style>
-/* Layout: drawing sheet E-02, the pin-level companion to E-01. Title block, then a locator plan beside the 40-pin header map, then one point-to-point connection diagram per board (every pin a row), then the full conductor schedule. Every wire can be given the insulation color actually used on the robot. */
+/* Layout: a pin-level drawing sheet. Title block, then a locator plan beside the 40-pin header map, then one point-to-point connection diagram per board (every pin a row), then the full conductor schedule. Every wire can be given the insulation color actually used on the robot. */
 :root{
   --paper:#F3F5F6; --sheet:#FFFFFF; --ink:#18242E; --muted:#5A6873; --rule:#CBD3D9; --faint:#DDE3E7;
   --hl:#F5C518; --hl-ink:#3A2E00;
   --w-vbat:#C62828; --w-5v:#D97706; --w-3v3:#7C4DCC; --w-gnd:#2B2B2B;
   --w-pwm:#2E7D43; --w-dir:#8A5A2B; --w-sda:#1B66C9; --w-scl:#0E8A8A; --w-mot:#5A6873;
   --ok:#2E7D43; --warn:#B45309; --crit:#C62828;
-  --f-display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
+  --f-display:"Barlow Condensed","Bahnschrift SemiBold Condensed","Arial Narrow",Arial,sans-serif;
   --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
   --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
@@ -217,8 +217,8 @@ pre{margin:0;background:var(--sheet);border:1px solid var(--rule);padding:12px 1
     <p class="lede">Every wire on the robot, pin to pin. Each board has its own diagram with one row per pin, and the schedule at the end lists every conductor. Give each rail (SDA, ground, 3.3 V…) the insulation color you used, from the Rails row or by clicking any pin or wire. Every wire on that rail follows; a single wire can still be set on its own.</p>
   </div>
   <div class="tblock" aria-label="Drawing information">
-    <div>Sheet</div><div class="mono">E-02 · pin level</div>
-    <div>Rev</div><div class="mono">I · 2026-12-05</div>
+    <div>Sheet</div><div class="mono">Wiring · pin level</div>
+    <div>Rev</div><div class="mono">J · 2026-12-22</div>
     <div>Front</div><div>Side away from the Orange Pi</div>
     <div>Wheel centers</div><div class="mono">±110 mm in x and y</div>
     <div>Logic level</div><div class="mono">3.3 V on every signal</div>
@@ -255,7 +255,7 @@ pre{margin:0;background:var(--sheet);border:1px solid var(--rule);padding:12px 1
 </section>
 
 <section aria-labelledby="h-pwr">
-  <div class="sec-head"><h2 id="h-pwr">Power</h2><p>The battery feeds the hub through the switch. Each of the hub's four pad pairs feeds one H-bridge at battery voltage, and its 5 V regulator feeds the Orange Pi. A small strip near the Pi fans the Pi's 3.3 V and ground out to the nine boards.</p></div>
+  <div class="sec-head"><h2 id="h-pwr">Power</h2><p>The battery feeds the hub through the switch. Each of the hub's four pad pairs feeds one H-bridge at battery voltage, and one ground wire joins the hub to the Orange Pi. The Pi runs from its own USB-C supply, so the hub's 5 V pads and header pins 2 and 4 stay empty. A small strip near the Pi fans the Pi's 3.3 V and ground out to the nine boards.</p></div>
   <div class="legend" id="wireLegend"></div>
   <div class="cards" id="powerCards"></div>
 </section>
@@ -274,8 +274,8 @@ pre{margin:0;background:var(--sheet);border:1px solid var(--rule);padding:12px 1
   <div class="sec-head"><h2 id="h-rules">Rules for every wire</h2></div>
   <ul class="notes">
     <li><b>Wire by the label printed on the board, not by pin position.</b> Boards sold under the same name put the same pins in different orders. The diagrams list pins by name for that reason.</li>
-    <li><b>Nothing but header pins 2 and 4 touches 5 V.</b> The Orange Pi's pins are 3.3 V and are damaged by 5 V. Encoders, the IMU and the H-bridge VCC pins all run from the 3.3 V strip.</li>
-    <li><b>H-bridge VCC is required.</b> The AT8236 has no logic supply pin, so on these boards VCC can only feed the chips' current-limit reference (VREF): with no VCC, that board's motors get no current. Give it 3.3 V, which with the board's 0.015 Ω sense resistors sets a limit far above the chip's own 4.2 A trip. If your board has one GND pin instead of two, land both ground wires on it.</li>
+    <li><b>Nothing on this robot plugs into header pins 2 and 4.</b> They are 5 V. The Orange Pi's pins are 3.3 V and are damaged by 5 V. Encoders, the IMU and the H-bridge VCC wires all run from the 3.3 V strip.</li>
+    <li><b>H-bridge VCC is required.</b> The AT8236 has no logic supply pin, so on these boards VCC can only feed the chips' current-limit reference (VREF): with no VCC, that board's motors get no current. HB1 and HB4 take 3.3 V through their resistors, which brings VCC to about 1.09 V. HB2 and HB3 have no resistors yet, so they take 3.3 V directly. If your board has one GND pin instead of two, land both ground wires on it.</li>
     <li><b>Solder the 220 µF capacitor that comes with each H-bridge across its VM and GND,</b> right at the board. The stripe marks the − lead, which goes to GND; reversed, an electrolytic capacitor can burst. It soaks up the voltage spikes the motors throw back when they brake and reverse, which otherwise land on the AT8236.</li>
     <li><b>Motor lead polarity is free.</b> Either lead can go to either output of its pair. Set the direction afterwards with the invert switches on the driver station's Mapping tab, or swap the two leads.</li>
     <li><b>Bridge the encoder's "IIC" jumper</b> (the two small pads by the arrow), then check VCC to GND does not beep. <b>Leave Z and OUT open</b>, and mount the magnet on the 45T encoder gear's axis, centered over the chip.</li>
@@ -283,13 +283,14 @@ pre{margin:0;background:var(--sheet);border:1px solid var(--rule);padding:12px 1
     <li><b>Mount the MPU-6050 flat, chip side up.</b> The code reads only the vertical (Z) gyro. Its position on the chassis does not matter. If the heading falls when you turn the robot counter-clockwise, switch on "invert yaw" on the Mapping tab.</li>
     <li><b>Leave AD0, INT, XDA and XCL open</b> on the MPU-6050. AD0 open gives address 0x68, which the code expects.</li>
     <li><b>Pin 8 is a direction pin, so leave the <code>uart7</code> overlay off.</b> Pin 8 (PL6) is also UART7 TX. Turning on UART7 would take the pin away from HB4's channel B.</li>
-    <li><b>Never plug in the Pi's USB-C supply</b> while the hub is powering it through the header.</li>
-    <li><b>Add the suppression parts from sheet E-01:</b> a 0.1 µF ceramic capacitor across each motor's terminals and a 470–1000 µF capacitor across the hub's battery pads.</li>
+    <li><b>Never connect the hub's 5 V to the header while the Pi's USB-C supply is plugged in.</b> Two supplies would fight each other. Keep the ground wire on pin 6 either way: without it the motor controllers have no shared ground with the Pi.</li>
+    <li><b>Switch the battery on only after the Pi has booted</b> (about a minute). Until the robot program starts, nothing holds the motor pins still.</li>
+    <li><b>Add the suppression parts:</b> a 0.1 µF ceramic capacitor across each motor's terminals and a 470–1000 µF capacitor across the hub's battery pads.</li>
   </ul>
 </section>
 
 <section aria-labelledby="h-sched">
-  <div class="sec-head"><h2 id="h-sched">Conductor schedule</h2><p>One row per wire, in the same numbering as the diagrams. Harness tags W1 to W15 match sheet E-01 and the driver station's drawing. The last column follows the rail color; pick a color there only for a wire that differs from its rail.</p></div>
+  <div class="sec-head"><h2 id="h-sched">Conductor schedule</h2><p>One row per wire, in the same numbering as the diagrams. Harness tags W1 to W15 match the drawing on the Drive tab. The last column follows the rail color; pick a color there only for a wire that differs from its rail.</p></div>
   <div class="tbl"><table id="tSched"></table></div>
 </section>
 
@@ -297,26 +298,21 @@ pre{margin:0;background:var(--sheet);border:1px solid var(--rule);padding:12px 1
   <div class="sec-head"><h2 id="h-check">After wiring</h2><p>Wheels off the ground for every step.</p></div>
   <ol class="checklist">
     <li>Battery unplugged: check continuity from every GND point back to the hub's BAT− pad, and check there is none between the 3.3 V strip and any 5 V or battery wire.</li>
-    <li>Unplug the Pi's header wires and connect the battery. Measure 5.0 V on the hub's 5 V pad and battery voltage on each H-bridge's VM pin.</li>
-    <li>Reconnect the Pi and boot it. Enable these overlays (names from the Orange Pi manual), then reboot:
+    <li>Leave the battery off. Power the Pi from its USB-C supply and measure about 3.3 V on the strip, and about 1.09 V on the VCC pins of HB1 and HB4.</li>
+    <li>Only on a freshly flashed SD card: enable these overlays (names from the Orange Pi manual), then reboot:
       <pre>i2c0 i2c1 i2c2 i2c3 pwm0 pwm2 pwm3 pwm4 pwm5 pwm6 pwm7 spwm2</pre>
       and the user overlay <code>i2c-100khz</code> (runs the encoder buses at 100 kHz). <code>pi_setup/setup.sh</code> does both.</li>
-    <li>Run <code>venv/bin/python -m tools.probe_hardware</code>. It checks all 8 PWM channels and 8 direction pins, each encoder at 0x06 and the MPU-6050 at 0x68, and drives nothing.</li>
+    <li>Run <code>venv/bin/python -m tools.probe_hardware</code>. It checks all 8 PWM channels and 8 direction pins, each encoder at 0x06 and the MPU-6050 at 0x68, and drives nothing. Go on only when all four encoders and the IMU answer.</li>
     <li>Run <code>venv/bin/python -m tools.encoder_monitor</code> and turn each wheel by hand. Each module's reading should change, and only its own.</li>
+    <li>With the Pi booted, switch the battery on and check for battery voltage on each H-bridge's VM pin.</li>
     <li>Run <code>venv/bin/python -m tools.motor_test motor M1</code> through <code>M8</code>, then <code>module FL</code> and the other three. The tool says which invert switches to change.</li>
   </ol>
-</section>
-
-<section aria-labelledby="h-names">
-  <div class="sec-head"><h2 id="h-names">Names on sheet E-01</h2><p>Sheet E-01 was drawn before the front of the robot was fixed, so some of its labels differ. Motor numbers, pin numbers and harness tags are the same on both sheets.</p></div>
-  <div class="tbl"><table id="tNames"></table></div>
 </section>
 
 <section aria-labelledby="h-src">
   <div class="sec-head"><h2 id="h-src">Sources</h2><p>Pin numbers come from the robot's configuration file. Board pin names were checked against these.</p></div>
   <ol class="sources">
-    <li><a href="https://claude.ai/artifact/8HF14uHHn44kHHwXbNESeT" target="_blank" rel="noopener">Swerve Chassis Wiring, sheet E-01</a>: plan view, current budget, parts to add</li>
-    <li><a href="https://macrogroup.ru/upload/iblock/976/an345hputt5kbaeeg5v0v21yvh9tpd1z/OrangePi_4_Pro_A733_User-Manual_v1.4.pdf" target="_blank" rel="noopener">Orange Pi 4 Pro (A733) user manual v1.4</a>: 40-pin functions, overlays. Every pin on this sheet was checked against its 40-pin table on 2026-11-20.</li>
+    <li><a href="https://macrogroup.ru/upload/iblock/976/an345hputt5kbaeeg5v0v21yvh9tpd1z/OrangePi_4_Pro_A733_User-Manual_v1.4.pdf" target="_blank" rel="noopener">Orange Pi 4 Pro (A733) user manual v1.4</a>: 40-pin functions, overlays</li>
     <li><a href="https://www.amazon.com/Dual-Channel-Controller-Forward-Reverse-Stepless/dp/B0GSDFD3WM" target="_blank" rel="noopener">AT8236 dual module listing</a>: pin names VM, GND, VCC, AIN1/2, BIN1/2, AOUT1/2, BOUT1/2; 5–17 V supply</li>
     <li><a href="https://cdn.semikey.com/upload/pdfs/51/40/5140c4ea37c46af4766d2602eb3747d8.pdf" target="_blank" rel="noopener">AT8236 datasheet</a>: input truth table, 2 V logic-high threshold</li>
     <li><a href="https://community.simplefoc.com/t/mt6701-module-only-breaks-out-i2c-how-do-you-check-sensor-boards-before-buying/8365" target="_blank" rel="noopener">SimpleFOC forum on MT6701 boards</a>: pads VDD, GND, OUT, SCL, SDA</li>
@@ -337,17 +333,17 @@ pre{margin:0;background:var(--sheet);border:1px solid var(--rule);padding:12px 1
 
 <script>
 /* ===== Data: the robot's own configuration (pins, motors, modules), plus what is fixed by the wiring ===== */
-const CFG = {"hbridges":{"HB1":{"A":{"pwm":{"chip":0,"channel":0,"header_pin":29,"function":"PWM0-0"},"dir":{"name":"PD1","header_pin":31}},"B":{"pwm":{"chip":0,"channel":2,"header_pin":33,"function":"PWM0-2"},"dir":{"name":"PD23","header_pin":22}}},"HB2":{"A":{"pwm":{"chip":0,"channel":4,"header_pin":37,"function":"PWM0-4"},"dir":{"name":"PL12","header_pin":13}},"B":{"pwm":{"chip":0,"channel":3,"header_pin":35,"function":"PWM0-3"},"dir":{"name":"PE12","header_pin":24}}},"HB3":{"A":{"pwm":{"chip":0,"channel":5,"header_pin":32,"function":"PWM0-5"},"dir":{"name":"PL8","header_pin":12}},"B":{"pwm":{"chip":0,"channel":6,"header_pin":36,"function":"PWM0-6"},"dir":{"name":"PL5","header_pin":16}}},"HB4":{"A":{"pwm":{"chip":0,"channel":7,"header_pin":38,"function":"PWM0-7"},"dir":{"name":"PL13","header_pin":40}},"B":{"pwm":{"chip":20,"channel":2,"header_pin":7,"function":"S-PWM0-2"},"dir":{"name":"PL6","header_pin":8}}}},"motors":{"M1":{"hbridge":"HB1","channel":"B"},"M2":{"hbridge":"HB1","channel":"A"},"M3":{"hbridge":"HB2","channel":"B"},"M4":{"hbridge":"HB2","channel":"A"},"M5":{"hbridge":"HB3","channel":"B"},"M6":{"hbridge":"HB3","channel":"A"},"M7":{"hbridge":"HB4","channel":"A"},"M8":{"hbridge":"HB4","channel":"B"}},"encoders":{"E1":{"bus":"/dev/i2c-0","label":"I2C0","sda_pin":3,"scl_pin":5},"E2":{"bus":"/dev/i2c-1","label":"I2C1","sda_pin":27,"scl_pin":28},"E3":{"bus":"/dev/i2c-2","label":"I2C2","sda_pin":19,"scl_pin":23},"E4":{"bus":"/dev/i2c-3","label":"I2C3","sda_pin":26,"scl_pin":21}},"modules":{"FL":{"motor_a":"M3","motor_b":"M2","encoder":"E2","invert_a":false,"invert_b":false,"invert_encoder":true,"offset":10718},"FR":{"motor_a":"M4","motor_b":"M5","encoder":"E3","invert_a":true,"invert_b":true,"invert_encoder":true,"offset":14777},"BL":{"motor_a":"M1","motor_b":"M8","encoder":"E1","invert_a":false,"invert_b":false,"invert_encoder":true,"offset":7189},"BR":{"motor_a":"M6","motor_b":"M7","encoder":"E4","invert_a":true,"invert_b":true,"invert_encoder":true,"offset":6569}},"imu":{"bus":"/dev/i2c-2","address":104,"invert_yaw":false,"sda_pin":19,"scl_pin":23},"geometry":{"module_offset_m":0.11}};
+const CFG = __WIRING__;
 const GPIO = {29:"PD0",33:"PD2",35:"PD3",37:"PD4",32:"PD5",36:"PD6",38:"PD7",7:"PL4",3:"PB3",5:"PB2",27:"PB5",28:"PB4",19:"PE2",23:"PE1",26:"PE4",21:"PE3"};
 const HB_INFO = {
-  HB1:{where:"left edge",ctl:"W8",pwr:"W3",pad:1,e01:"HB-F"},
-  HB2:{where:"front edge",ctl:"W9",pwr:"W4",pad:2,e01:"HB-R"},
-  HB3:{where:"right edge",ctl:"W10",pwr:"W5",pad:3,e01:"HB-B"},
-  HB4:{where:"rear edge",ctl:"W11",pwr:"W6",pad:4,e01:"HB-L"},
+  HB1:{where:"left edge",ctl:"W8",pwr:"W3",pad:1},
+  HB2:{where:"front edge",ctl:"W9",pwr:"W4",pad:2},
+  HB3:{where:"right edge",ctl:"W10",pwr:"W5",pad:3},
+  HB4:{where:"rear edge",ctl:"W11",pwr:"W6",pad:4},
 };
-const ENC_INFO = {E1:{tag:"W12",e01:"ENC FL"},E2:{tag:"W13",e01:"ENC FR"},E3:{tag:"W14",e01:"ENC BR"},E4:{tag:"W15",e01:"ENC BL"}};
+const VREF_DIVIDER = {HB1:true, HB4:true};
+const ENC_INFO = {E1:{tag:"W12"},E2:{tag:"W13"},E3:{tag:"W14"},E4:{tag:"W15"}};
 const MODULE_NAME = {FL:"front-left",FR:"front-right",BL:"back-left",BR:"back-right"};
-const E01_MODULE = {FL:"FR",FR:"BR",BL:"FL",BR:"BL"};
 const KC = {vbat:"var(--w-vbat)",v5:"var(--w-5v)",p33:"var(--w-3v3)",gnd:"var(--w-gnd)",pwm:"var(--w-pwm)",dir:"var(--w-dir)",sda:"var(--w-sda)",scl:"var(--w-scl)",mot:"var(--w-mot)"};
 const KNAME = {vbat:"Battery +",gnd:"Ground",v5:"5 V",p33:"3.3 V",pwm:"PWM (speed)",dir:"Direction",sda:"I2C SDA",scl:"I2C SCL",mot:"Motor lead"};
 
@@ -531,17 +527,17 @@ const nc = label => ({type:"nc",label});
     right.push({rp:`PAD ${i.pad} +`, r:node(`${hb} VM`,"","vbat",`${i.pwr}-1`,"Battery voltage, 9.9–12.6 V",{group:`Hub to ${hb} (${i.pwr})`})});
     right.push({rp:`PAD ${i.pad} −`, r:node(`${hb} GND`,"","gnd",`${i.pwr}-2`,"Battery −")});
   });
-  right.push({rp:"5V", r:piPin(2,"5 V in","v5","W7-1","5 V to the Orange Pi",{group:"Hub 5 V to the Orange Pi (W7)",target:"Hub 5 V pad",hdr:"power in"})});
-  right.push({rp:"5V", r:piPin(4,"5 V in","v5","W7-2","5 V to the Orange Pi (second wire shares the current)",{target:"Hub 5 V pad",hdr:"power in"})});
-  right.push({rp:"GND", r:piPin(6,"GND","gnd","W7-3","5 V return",{target:"Hub GND pad",hdr:"5 V return"})});
+  right.push({rp:"5V", r:nc("leave open: the Pi has its own supply")});
+  right.push({rp:"5V", r:nc("leave open")});
+  right.push({rp:"GND", r:piPin(6,"GND","gnd","W7-3","Shared ground, needed even with the Pi on USB-C",{group:"Hub ground to the Orange Pi (W7)",target:"Hub GND pad",hdr:"shared ground"})});
   right.push({rp:"12V", r:nc("not used: needs a 4–6S battery")});
   const all = right.map((r,i) => Object.assign({}, rows[i]||{}, r));
   card(host,"Power hub","Matek Mini Power Hub · middle of the chassis",[
     "Battery leads: <span class=\"mono\">14 AWG</span>. The switch goes in the + lead.",
     "Pad pairs to H-bridges: <span class=\"mono\">18 AWG</span>, any pair to any bridge.",
-    "5 V to the Pi: <span class=\"mono\">20 AWG</span>, two wires to pins 2 and 4.",
-    "The 12 V pad stays empty.",
-  ],{label:"Power hub connections: battery in on BAT plus and minus, four pad pairs out to the four H-bridges, and 5 volts out to Orange Pi header pins 2, 4 and 6.",devices:[{name:"Power hub",sub:"Matek Mini · 5 V regulator",rows:all}],gaugeL:"14 AWG",gaugeR:"18 AWG"});
+    "Ground to the Pi: <span class=\"mono\">20 AWG</span>, one wire to pin 6.",
+    "The 5 V and 12 V pads stay empty.",
+  ],{label:"Power hub connections: battery in on BAT plus and minus, four pad pairs out to the four H-bridges, and a shared ground to Orange Pi header pin 6. The 5 volt pads are left open.",devices:[{name:"Power hub",sub:"Matek Mini · 5 V regulator",rows:all}],gaugeL:"14 AWG",gaugeR:"18 AWG"});
   CONDUCTORS.filter(c => c.id.startsWith("W7")).forEach(c => c.gauge = "20 AWG");
 
   card(host,"3.3 V and ground strip","A scrap of perfboard next to the Orange Pi",[
@@ -568,7 +564,7 @@ Object.keys(HB_INFO).forEach(hb => {
      rp:"AOUT1",r:motorBlock(mA,sA,`${hb} to motors ${mA} and ${mB}`)},
     {lp:"BIN2", l:piPin(B.dir.header_pin,"GPIO","dir",`${i.ctl}-4`,`Direction of ${mB}`,{sub:B.dir.name}),
      rp:"AOUT2",r:{type:"cont",kind:"mot",id:`${mA}-2`,what:`Lead of ${mA}`,desc:`${mA} terminal`}},
-    {lp:"VCC",  l:node("3V3 strip","","p33",`${i.ctl}-5`,"3.3 V logic reference"),
+    {lp:"VCC",  l:node("3V3 strip",VREF_DIVIDER[hb]?"via 2 × 470 Ω":"","p33",`${i.ctl}-5`,VREF_DIVIDER[hb]?"3.3 V through the two 470 Ω resistors in series":"3.3 V current-limit reference"),
      rp:"BOUT1",r:motorBlock(mB,sB)},
     {lp:"GND",  l:node("GND strip","","gnd",`${i.ctl}-6`,"Logic ground"),
      rp:"BOUT2",r:{type:"cont",kind:"mot",id:`${mB}-2`,what:`Lead of ${mB}`,desc:`${mB} terminal`}},
@@ -577,6 +573,7 @@ Object.keys(HB_INFO).forEach(hb => {
     `Channel A drives <b>${mA}</b>: ${MODULE_NAME[sA[0]]} module, motor ${sA[1]}.`,
     `Channel B drives <b>${mB}</b>: ${MODULE_NAME[sB[0]]} module, motor ${sB[1]}.`,
     ...CHANNELS.filter(c => c.hb === hb).map(connectorLine),
+    ...(VREF_DIVIDER[hb] ? ["<b>The 3.3 V wire goes to the free end of the two 470 Ω resistors</b>, not straight to VCC. A third 470 Ω sits between VCC and GND. VCC should then measure about 1.09 V."] : []),
     `Control harness <span class="mono">${i.ctl}</span>: 6 wires, 26 AWG.`,
     `Power <span class="mono">${i.pwr}</span>: 18 AWG. Motor leads: 20–22 AWG.`,
   ], {label:`${hb} connections: AIN1, AIN2, BIN1 and BIN2 from Orange Pi header pins ${A.pwm.header_pin}, ${A.dir.header_pin}, ${B.pwm.header_pin} and ${B.dir.header_pin}; VCC and GND from the strip; VM and GND from power hub pad pair ${i.pad}; outputs to motors ${mA} and ${mB}.`,
@@ -662,8 +659,8 @@ WIRE_IDS.forEach(id => RAIL_COUNT[KIND_OF[id]] = (RAIL_COUNT[KIND_OF[id]]||0) + 
 const RAIL_SHORT = {vbat:"Battery +",gnd:"Ground",v5:"5 V",p33:"3.3 V",pwm:"PWM",dir:"Direction",sda:"SDA",scl:"SCL",mot:"Motor"};
 const railWord = k => k === "mot" ? "motor lead" : k === "gnd" ? "ground" : k === "dir" ? "direction" : k === "vbat" ? "battery +" : RAIL_SHORT[k];
 const effective = id => ASSIGN[id] || RAIL[KIND_OF[id]] || null;
-let MODE = "signal";
-const LS_MODE = "swerve-e02-mode", LS_COLORS = "swerve-e02-colors";
+let MODE = "mine";
+const LS_MODE = "wiring-mode", LS_COLORS = "wiring-colors";
 try { const m = localStorage.getItem(LS_MODE); if (m === "mine" || m === "signal") MODE = m; } catch(_) {}
 
 // Mark every diagram wire whose id is a real conductor as clickable.
@@ -730,11 +727,10 @@ function resyncChoosers(){ document.querySelectorAll(".chooser").forEach(h => h.
 /* ===== 40-pin header map ===== */
 const HK = {p33:["3.3 V",KC.p33],v5:["5 V",KC.v5],gnd:["Ground",KC.gnd],pwm:["PWM",KC.pwm],dir:["Direction",KC.dir],sda:["SDA",KC.sda],scl:["SCL",KC.scl],free:["Spare","var(--rule)"]};
 (function(){
-  const FIXED = {1:["3.3 V","p33","spare, same rail as 17"],10:["spare","free","UART7 RX · PL7"],11:["spare","free","PL9"],12:["spare","free","PL8"],18:["spare","free","PK25"],15:["don't use","free","PK24 · output dead on this Pi"]};
-  // Every pin needs an entry: a used pin comes from PINUSE, the rest from FIXED. A pin in neither stops the whole map.
+  const FIXED = {2:["LEAVE EMPTY","v5","5 V"],4:["LEAVE EMPTY","v5","5 V"],1:["3.3 V","p33","spare, same rail as 17"],10:["spare","free","UART7 RX · PL7"],11:["spare","free","PL9"],12:["spare","free","PL8"],18:["spare","free","PK25"],15:["don't use","free","PK24 · output dead on this Pi"]};
   [14,20,25,30,34,39].forEach(p => FIXED[p] = ["GND","gnd","spare"]);
   const info = p => { const u = PINUSE[p];
-    return u ? [u.target, u.kind, u.detail !== undefined ? u.detail : [u.label, u.sub].filter(Boolean).join(" · ")] : FIXED[p]; };
+    return u ? [u.target, u.kind, u.detail !== undefined ? u.detail : [u.label, u.sub].filter(Boolean).join(" · ")] : FIXED[p] || ["spare","free",""]; };
   const pairTag = p => PAIR_OF[p] ? `<span class="pairtag" title="One 2-pin connector with pin ${PAIR_OF[p]}">2-pin w/ ${PAIR_OF[p]}</span>` : "";
   let html = "";
   for (let r=0; r<20; r++) {
@@ -882,7 +878,7 @@ function renderLegends(){
   wl.innerHTML = items.map(([n,c,e,u]) => `<span><i class="${e?"edge":""}" style="--c:${u?"transparent":c}${u?";border-top:2px dashed var(--muted);height:0":""}"></i>${n}</span>`).join("") + ex;
 }
 
-/* ===== Conductor schedule and name table ===== */
+/* ===== Conductor schedule ===== */
 (function(){
   const rows = CONDUCTORS.filter(c => !c.skip);
   const opts = `<option value="">— (rail)</option>` + Object.entries(WIRE).map(([k,w]) => `<option value="${k}">${w.name} (this wire)</option>`).join("");
@@ -894,16 +890,11 @@ function renderLegends(){
   const t = document.getElementById("tSched");
   t.innerHTML = `<thead><tr><th>Wire</th><th>From</th><th>To</th><th>Carries</th><th>Gauge</th><th>Color</th></tr></thead><tbody>${body}</tbody>`;
   t.addEventListener("change", ev => { const s = ev.target.closest("select[data-id]"); if (s) setWire(s.dataset.id, s.value); });
-  const names = [];
-  Object.keys(HB_INFO).forEach(hb => names.push([hb, HB_INFO[hb].e01, `AT8236 on the ${HB_INFO[hb].where}`]));
-  Object.keys(ENC_INFO).forEach(id => names.push([id, ENC_INFO[id].e01, `MT6701 on ${CFG.encoders[id].label}, ${MODULE_NAME[moduleOfEncoder(id)]} module`]));
-  Object.keys(E01_MODULE).forEach(m => names.push([`${m} module`, `${E01_MODULE[m]} module`, `${MODULE_NAME[m]} corner, with the Orange Pi at the rear`]));
-  document.getElementById("tNames").innerHTML = `<thead><tr><th>This sheet and the app</th><th>Sheet E-01</th><th>What it is</th></tr></thead><tbody>${names.map(r => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("")}</tbody>`;
 })();
 
-/* ===== Saving: shared with the page when the store is available, else this browser only ===== */
+/* ===== Saving ===== */
+const OWNER_COLORS = {rails:{vbat:"red",gnd:"black",v5:"red",p33:"red",pwm:"green",dir:"yellow",sda:"blue",scl:"purple",mot:"gray"}, assign:{}};
 const statusEl = document.getElementById("cbStatus");
-let REF = null, readOnly = false, dirty = false, saving = false, saveTimer = null, loadTimer = null;
 const setStatus = s => statusEl.textContent = s;
 function replaceState(obj){
   [RAIL, ASSIGN].forEach(o => Object.keys(o).forEach(k => delete o[k]));
@@ -912,79 +903,47 @@ function replaceState(obj){
   Object.entries(obj.assign || {}).forEach(([id,c]) => { if (WIRE_IDS.has(id) && WIRE[c]) ASSIGN[id] = c; });
 }
 const snapshotState = () => ({rails:{...RAIL}, assign:{...ASSIGN}});
-function loadLocal(){ try { const s = localStorage.getItem(LS_COLORS); const o = s ? JSON.parse(s) : null; return o && (o.rails || o.assign) ? o : (o ? {assign:o} : null); } catch(_) { return null; } }
+function loadLocal(){ try { return JSON.parse(localStorage.getItem(LS_COLORS)); } catch(_) { return null; } }
 function saveLocal(){ try { localStorage.setItem(LS_COLORS, JSON.stringify(snapshotState())); return true; } catch(_) { return false; } }
 const hasAny = () => Object.keys(RAIL).length + Object.keys(ASSIGN).length > 0;
 
 function changed(){
   if (MODE !== "mine" && hasAny()) { MODE = "mine"; try { localStorage.setItem(LS_MODE, MODE); } catch(_) {} }
   applyColors();
-  dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(flush, 500);
+  setStatus(saveLocal() ? "Saved on this computer." : "Not saved: storage is blocked.");
 }
 function setRail(kind, key){
-  if (readOnly) return;
   if (key) RAIL[kind] = key; else delete RAIL[kind];
   WIRE_IDS.forEach(id => { if (KIND_OF[id] === kind) delete ASSIGN[id]; });   // the whole rail follows
   changed();
 }
 function setWire(id, key){
-  if (readOnly) return;
   if (key && key !== RAIL[KIND_OF[id]]) ASSIGN[id] = key; else delete ASSIGN[id];
   changed();
-}
-async function flush(){
-  saveTimer = null;
-  if (!dirty) return;
-  if (!REF) { dirty = false; setStatus(saveLocal() ? "Saved in this browser only." : "Not saved: this browser blocks storage."); return; }
-  if (saving) { saveTimer = setTimeout(flush, 400); return; }
-  saving = true; dirty = false; setStatus("Saving…");
-  try { await REF.set(snapshotState()); setStatus("Saved with the page. Anyone you share it with sees these colors."); saveLocal(); }
-  catch (e) {
-    if (e && e.code === "invalid_argument") { readOnly = true; setStatus("View only: you can't change the colors on this copy."); }
-    else if (e && e.code === "unavailable") { dirty = true; setStatus("Retrying save…"); saveTimer = setTimeout(flush, 1500 + Math.random()*1000); }
-    else { saveLocal(); setStatus("Couldn't save to the page. Kept in this browser for now."); }
-  } finally { saving = false; if (dirty && !saveTimer) saveTimer = setTimeout(flush, 400); }
 }
 function setMode(m){ MODE = m; try { localStorage.setItem(LS_MODE, m); } catch(_) {} applyColors(); }
 
 document.getElementById("modeSeg").addEventListener("click", ev => { const b = ev.target.closest("button[data-mode]"); if (b) setMode(b.dataset.mode); });
 document.getElementById("btnFill").addEventListener("click", () => {
-  if (readOnly) return;
   let n = 0; Object.entries(COMMON).forEach(([k,c]) => { if (!RAIL[k]) { RAIL[k] = c; n++; } });
   if (!n) { setStatus("Power, ground and I2C rails already have colors."); return; }
   changed();
 });
 document.getElementById("btnClear").addEventListener("click", () => {
-  if (readOnly || !hasAny()) return;
+  if (!hasAny()) return;
   const backup = snapshotState();
-  replaceState({}); applyColors(); dirty = true; clearTimeout(saveTimer); saveTimer = setTimeout(flush, 300);
+  replaceState({}); applyColors(); saveLocal();
   setStatus("Cleared.");
   const undo = document.createElement("button"); undo.type = "button"; undo.className = "btn"; undo.textContent = "Undo"; undo.style.marginLeft = "8px";
   undo.addEventListener("click", () => { replaceState(backup); undo.remove(); changed(); });
   statusEl.appendChild(undo);
 });
 
-// Start from this browser's copy, then switch to the shared copy when it answers.
-replaceState(loadLocal()); applyColors();
-(async function(){
-  const use = window.claude && typeof window.claude.use === "function" ? window.claude.use.bind(window.claude) : null;
-  const DB = use ? await use("db").catch(() => null) : null;
-  if (!DB) { setStatus(hasAny() ? "Saved in this browser only." : "Colors you set are kept in this browser."); return; }
-  REF = DB.doc("wiring/colors");
-  loadTimer = setTimeout(() => setStatus("Can't reach the saved colors yet. Showing this browser's copy."), 10000);
-  let first = true;
-  REF.onSnapshot(snap => {
-    if (!snap.metadata.fromCache) clearTimeout(loadTimer);
-    if (dirty || saving || snap.metadata.hasPendingWrites) return;
-    if (snap.exists) { replaceState(snap.data()); applyColors(); saveLocal(); }
-    else if (first && !snap.metadata.fromCache && hasAny()) { dirty = true; flush(); }  // move this browser's colors into the page
-    if (!snap.metadata.fromCache) { first = false; if (!saving) setStatus("Saved with the page. Anyone you share it with sees these colors."); }
-  }, err => {
-    clearTimeout(loadTimer);
-    REF = null;
-    setStatus(err && err.code === "revoked" ? "Saved colors are no longer available here." : "Couldn't load the page's saved colors. Changes are kept in this browser.");
-  });
-})();
+replaceState(loadLocal() || OWNER_COLORS); applyColors();
+setStatus("Colors are saved on this computer.");
+
+const HOST = window.chrome && window.chrome.webview;
+document.addEventListener("keydown", ev => { if (HOST && ev.code === "Space") HOST.postMessage("space"); }, true);
 </script>
 
 </body></html>

@@ -72,12 +72,10 @@ robot view in the driver station. That's a quarter turn from wiring sheet E-01, 
 Motor labels M1–M8 and all the header pins stayed the same. +x is forward, +y is left, and angles are
 counter-clockwise positive. A steering angle of 0° means the wheel points forward.
 
-**Wiring, pin by pin:** [Swerve Pin Wiring, sheet E-02](https://claude.ai/artifact/Wmyj4Z3nRD5TiJ9mj6D8z9)
-uses the software names above and shows every pin of each H-bridge, encoder and the MPU-6050, the
-40-pin header map, and a schedule of every wire. Its pin numbers are the defaults in `common/config.py`.
-Each H-bridge input pair (PWM + direction) sits on side-by-side header pins wherever the header allows,
-so I can use crimped 2-pin connectors. Copies of both wiring sheets are in [`docs/`](docs/) (just open
-them in a browser).
+**Wiring, pin by pin:** the driver station's **Wiring** tab shows every pin of each H-bridge, encoder and
+the MPU-6050, the 40-pin header map, and a schedule of every wire. It is the only wiring diagram that is
+kept up to date. Its header pins come from `common/config.py`, and its motor and wheel names from the robot
+(the last ones it sent, when it's off). The page itself is `station/assets/wiring.html`.
 
 ## Try it on the laptop (no robot needed)
 

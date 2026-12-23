@@ -1,2 +1,3 @@
 # Windows laptop (driver station). tkinter ships with Python.
 pygame>=2.5
+pywebview>=5.4   # only its WebView2 libraries, for the Wiring tab

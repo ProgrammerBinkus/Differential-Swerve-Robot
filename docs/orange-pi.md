@@ -1,13 +1,11 @@
 # Orange Pi: setup from scratch, everyday use, and recovery
 
 Everything needed to rebuild the robot's Orange Pi 4 Pro from a blank SD card, keep its code up to date,
-and diagnose or rescue a Pi that stops booting. The wiring itself is on the two wiring sheets in this
-folder: open them in a browser.
+and diagnose or rescue a Pi that stops booting. The wiring itself is on the driver station's
+**Wiring** tab.
 
-- [`wiring-sheet-E-01.html`](wiring-sheet-E-01.html): plan view, power, current budget and parts to add
-  (rev A). Its pin map is older: **E-02 is the current pin assignment.**
-- [`wiring-sheet-E-02.html`](wiring-sheet-E-02.html): every pin and conductor (rev D, 2026-11-20), with the
-  H-bridge inputs paired on side-by-side header pins for 2-pin connectors.
+[`wiring-sheet-E-01.html`](wiring-sheet-E-01.html) is the original plan drawing, kept only for its current
+budget and parts list. It is no longer updated, and its pin map and names are out of date.
 
 ## What the scripts are
 

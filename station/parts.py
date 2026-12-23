@@ -1,6 +1,6 @@
 """Every part on the chassis: where it sits in the top-down view and what it does.
 
-Positions come from the wiring diagram (sheet E-01), rotated a quarter turn so
+Positions come from the original wiring drawing (docs/wiring-sheet-E-01.html), rotated a quarter turn so
 the Orange Pi is at the rear (bottom of the screen) and the front is at the
 top. Coordinates are in a 1000 x 1000 box around the chassis, +y down.
 
@@ -65,7 +65,7 @@ PARTS: tuple[Part, ...] = (
          "4 GB · Allwinner A733 · Wi-Fi 6 · rear of the chassis",
          "Runs the robot code at 200 Hz. Receives drive commands from this laptop over Wi-Fi, "
          "drives 8 motors through 8 hardware PWM + 8 direction pins and reads 4 encoders on 4 I2C buses. "
-         "Powered from the hub's 5 V through header pins 2/4 (5 V) and 6 (GND)."),
+         "Powered from its own USB-C supply; header pin 6 (GND) ties it to the hub's ground. Pins 2 and 4 stay empty."),
     Part("pdh", "power", "Power hub", 495, 330, 90, 90, "Matek Mini Power Hub",
          "9–26 V in · 4 × 20 A pad pairs · 5 V / 3 A regulator",
          "Each pad pair feeds one H-bridge at battery voltage; the 5 V regulator powers the Orange Pi. "

@@ -165,7 +165,7 @@ def _hbridge_channel(pwm_chip: int, pwm_channel: int, pwm_pin: int, pwm_function
 
 _DEFAULT_CONFIG: dict[str, Any] = {
     "version": 1,
-    # Physical wiring of each H-bridge channel (wiring sheet E-02).
+    # Physical wiring of each H-bridge channel (drawn on the driver station's Wiring tab, which reads these pins).
     # Edited in this file only, because changing it means rewiring the robot.
     # Where a PWM pin has a free GPIO right beside it, that GPIO is its channel's direction pin, so
     # the pair takes one 2-pin connector: 29+31, 38+40 and 7+8. The other PWM pins sit between PWM

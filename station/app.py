@@ -26,8 +26,10 @@ from station.views.mapping_tab import MappingTab
 from station.views.motors_tab import MotorsTab
 from station.views.steering_tab import SteeringTab
 from station.views.tuning_tab import TuningTab
+from station.views.wiring_tab import WiringTab
 from station.widgets import Segmented, StatusLight, TabBar, TitleBlock
 from station.windows import resource_path, set_window_icon
+from station.wiring import pin_differences
 
 log = logging.getLogger(__name__)
 
@@ -189,9 +191,10 @@ class StationApp:
         self.tuning_tab = TuningTab(pages, apply=lambda update: self._send_config(update, "tuning"))
         self.steering_tab = SteeringTab(pages)
         self.motors_tab = MotorsTab(pages, toggle_enable=self._toggle_enable)
+        self.wiring_tab = WiringTab(pages, on_space=lambda: self._disable("Space bar"))
         self._page = "drive"
         self._pages = {"drive": self.drive_tab, "steering": self.steering_tab, "motors": self.motors_tab,
-                       "mapping": self.mapping_tab, "tuning": self.tuning_tab}
+                       "mapping": self.mapping_tab, "tuning": self.tuning_tab, "wiring": self.wiring_tab}
         for key, page in self._pages.items():
             page.grid(row=0, column=0, sticky="nsew")
             self._tabs.add(key, key)
@@ -299,6 +302,10 @@ class StationApp:
             self.mapping_tab.load(self._robot_config)
             self.tuning_tab.load(self._robot_config)
             self.motors_tab.load(self._robot_config)
+            if self._connection == "robot":
+                self.wiring_tab.load(self._robot_config)
+                for difference in pin_differences(self._robot_config):
+                    self.terminal.write("station", f"Wiring tab does not match the robot: {difference}", "WARNING")
             self.terminal.write("robot", "Sent its configuration")
         elif kind == MsgType.RESULT:
             ok, text, errors = bool(msg.get("ok")), str(msg.get("message", "")), list(msg.get("errors", []))
@@ -381,9 +388,13 @@ class StationApp:
     def _show_page(self, key: str) -> None:
         if getattr(self, "_page", None) == "motors" and key != "motors":
             self.motors_tab.stop_all()   # manual motors never keep running off-screen
+        if getattr(self, "_page", None) == "wiring" and key != "wiring":
+            self.root.focus_force()   # the web page holds the keyboard, and Tk doesn't take it back by itself
         self._page = key
         self._pages[key].tkraise()
         self._tabs.select(key)
+        if key == "wiring":
+            self.wiring_tab.show()
 
     def _connect(self) -> None:
         host = self._host_var.get().strip()
@@ -502,7 +513,9 @@ class StationApp:
         self.settings.save()
 
     def _focus_clicked_area(self, event: tk.Event) -> None:
-        if not is_text_input(event.widget):
+        if self._page == "wiring" and isinstance(event.widget, tk.Misc):
+            (event.widget if is_text_input(event.widget) else self.root).focus_force()
+        elif not is_text_input(event.widget):
             self.root.focus_set()
 
     def _select_part(self, part_id: Optional[str]) -> None:
@@ -602,4 +615,5 @@ class StationApp:
         self.link.close()
         self.simulator.stop()
         self.gamepad.close()
+        self.wiring_tab.close()
         self.root.destroy()

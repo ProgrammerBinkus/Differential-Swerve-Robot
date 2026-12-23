@@ -132,7 +132,7 @@ def direction_wire_verdict(motor: str, forward: dict[str, Any], reverse: dict[st
     if forward["start"] is None or reverse["start"] is None or forward["sign"] != reverse["sign"]:
         return None
     return (f"{motor} turns the SAME way for forward and reverse: its direction input (IN2) isn't switching. "
-            f"Check that wire and its header pin (wiring sheet E-02) with the multimeter: about 0 V while the "
+            f"Check that wire and its header pin (the driver station's Wiring tab) with the multimeter: about 0 V while the "
             f"Motors tab runs {motor} forward, about 3.3 V in reverse.")
 
 

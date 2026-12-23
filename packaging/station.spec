@@ -1,5 +1,6 @@
 # PyInstaller build of the driver station. Run packaging\build.ps1 rather than this directly.
 # -*- mode: python -*-
+import importlib.util
 import sys
 from pathlib import Path
 
@@ -39,6 +40,12 @@ for package in ("wpimath", "wpiutil", "native"):
     binaries += package_binaries
     hiddenimports += package_imports
 
+webview_library = Path(importlib.util.find_spec("webview").submodule_search_locations[0]) / "lib"
+datas += [(str(webview_library / f"Microsoft.Web.WebView2.{name}.dll"), "webview2") for name in ("Core", "WinForms")]
+datas += [(str(webview_library / "runtimes" / "win-x64" / "native" / "WebView2Loader.dll"),
+           "webview2/runtimes/win-x64/native")]
+hiddenimports += ["clr"]
+
 a = Analysis(
     [str(ROOT / "packaging" / "station_entry.py")],
     pathex=[str(ROOT)],
@@ -46,7 +53,7 @@ a = Analysis(
     binaries=binaries,
     hiddenimports=hiddenimports,
     # Real-hardware access and the dev tools never run on the laptop.
-    excludes=["tools", "tests", "periphery", "numpy", "PIL", "pytest", "pyflakes", "PyInstaller"],
+    excludes=["webview", "tools", "tests", "periphery", "numpy", "PIL", "pytest", "pyflakes", "PyInstaller"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
