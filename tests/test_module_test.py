@@ -1,7 +1,7 @@
 """The module test's steering watch: direction, wrap-around and the stall cutoff."""
 
 from robot.hardware.encoder import SimEncoder
-from tools.module_test import SteeringWatch
+from tools.module_test import STEPS, SteeringWatch, steps_for
 
 
 def test_counts_through_the_wrap_with_counter_clockwise_positive():
@@ -32,3 +32,9 @@ def test_a_turning_wheel_is_not_stuck_and_missing_readings_are_noticed():
     for step in range(10):
         watch.update(1.2 + step / 100)
     assert watch.lost
+
+
+def test_only_one_motor_is_ever_run_alone():
+    assert steps_for(None) == STEPS
+    assert [step[1:3] for step in steps_for("b")] == [(None, True), (None, False)]
+    assert [step[1:3] for step in steps_for("a")] == [(True, None), (False, None)]

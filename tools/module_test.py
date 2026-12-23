@@ -67,6 +67,17 @@ STEPS = (
 )
 
 
+
+def steps_for(only: str | None) -> tuple:
+    """The module's steps, or one motor ("a" or "b") alone, forward then reverse; None leaves a motor off."""
+    if only is None:
+        return STEPS
+    a, b = only == "a", only == "b"
+    return tuple((f"MOTOR {only.upper()} ALONE, {word}", way if a else None, way if b else None,
+                  "turns and rolls together", "turns and rolls together")
+                 for word, way in (("FORWARD", True), ("REVERSE", False)))
+
+
 class SteeringWatch:
     """Degrees the wheel has turned since start (counter-clockwise positive), and whether it has stuck."""
 
@@ -141,7 +152,7 @@ class Motor:
             self.pwm.off()
 
 
-def run_module(wheel: str, fwd: float, rev: float, seconds: float) -> None:
+def run_module(wheel: str, fwd: float, rev: float, seconds: float, only: str | None = None) -> None:
     a_name, b_name = MODULES[wheel]
     mirrored = wheel in ("FR", "BR")
     motors: list[Motor] = []
@@ -151,10 +162,11 @@ def run_module(wheel: str, fwd: float, rev: float, seconds: float) -> None:
         a, b = motors
         print(f"\n=== {wheel} module: motor A = {a.describe()}")
         print(f"              motor B = {b.describe()}")
-        for name, a_fwd, b_fwd, normal, mirror in STEPS:
+        for name, a_fwd, b_fwd, normal, mirror in steps_for(only):
             print(f"\n--- {name}: the {wheel} wheel should {mirror if mirrored else normal}", flush=True)
-            print("    " + a.aim(a_fwd, fwd if a_fwd else rev))
-            print("    " + b.aim(b_fwd, fwd if b_fwd else rev), flush=True)
+            running = [(motor, way) for motor, way in ((a, a_fwd), (b, b_fwd)) if way is not None]
+            for motor, way in running:
+                print("    " + motor.aim(way, fwd if way else rev), flush=True)
             steering = a_fwd != b_fwd
             watch = SteeringWatch(encoder)
             reason = "time up"
@@ -171,8 +183,8 @@ def run_module(wheel: str, fwd: float, rev: float, seconds: float) -> None:
                     reason = "STUCK: not turning"
                     break
                 ramp = min(1.0, t / RAMP_S)
-                a.set(ramp)
-                b.set(ramp)
+                for motor, _way in running:
+                    motor.set(ramp)
                 time.sleep(0.01)
             a.coast()
             b.coast()
@@ -193,6 +205,7 @@ def main() -> None:
     parser.add_argument("--fwd", type=float, default=75.0, help="forward power, percent (default 75)")
     parser.add_argument("--rev", type=float, default=40.0, help="reverse power, percent (default 40)")
     parser.add_argument("--seconds", type=float, default=1.5, help="longest seconds per step (default 1.5)")
+    parser.add_argument("--only", choices=("a", "b"), help="run just that motor of the module, each way")
     args = parser.parse_args()
 
     signal.signal(signal.SIGTERM, signal.default_int_handler)
@@ -201,7 +214,7 @@ def main() -> None:
     print("Stopping the robot program so it lets go of the pins ...", flush=True)
     subprocess.run(["sudo", "systemctl", "stop", "swerve-robot"], check=False)
     try:
-        run_module(args.wheel, args.fwd / 100.0, args.rev / 100.0, args.seconds)
+        run_module(args.wheel, args.fwd / 100.0, args.rev / 100.0, args.seconds, args.only)
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:
