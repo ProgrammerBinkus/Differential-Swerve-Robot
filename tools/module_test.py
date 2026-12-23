@@ -5,7 +5,8 @@
 
 Wheels off the ground. Battery on only after the Pi has finished booting. Ctrl+C stops everything.
 
-Each step drives both motors of the module at once, ramping up together:
+Steer steps stop by themselves if the wheel sticks or has turned far enough. Rolling can't be sensed, so drive
+steps rely on the short time limit. Each step drives both motors of the module at once, ramping up together:
 
     step            motor A    motor B    FL / BL wheel        FR / BR wheel
     DRIVE FORWARD   forward    forward    rolls forward        rolls back
@@ -26,8 +27,16 @@ Same plain pin control as motor_testbed.py: kernel PWM files and a GPIO line per
 from __future__ import annotations
 
 import argparse
+import signal
 import subprocess
+import sys
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from common.config import ENCODER_COUNTS
+from robot.hardware.encoder import MT6701
 
 try:
     from motor_testbed import MOTORS, Pwm          # run as a file: venv/bin/python tools/module_test.py
@@ -41,15 +50,52 @@ MODULES = {          # wheel: (motor A, motor B), from the robot's config
     "BR": ("M6", "M7"),
 }
 RAMP_S = 0.5         # both motors rise together from 0 to the set power over this long
+ENCODER_BUS = {"FL": "/dev/i2c-1", "FR": "/dev/i2c-2", "BL": "/dev/i2c-0", "BR": "/dev/i2c-3"}
+STEER_LIMIT_DEG = 150.0
+STALL_WINDOW_S = 0.5
+STALL_DEG = 3.0
+MAX_MISSED_READINGS = 10
+
 PAUSE_S = 2.0        # coast between steps, so you can see each one start
 
 # (name, motor A forward?, motor B forward?, what FL/BL does, what FR/BR does)
 STEPS = (
-    ("DRIVE FORWARD", True, True, "rolls FORWARD", "rolls BACK"),
-    ("DRIVE BACK", False, False, "rolls BACK", "rolls FORWARD"),
     ("STEER 1", True, False, "turns COUNTER-CLOCKWISE", "turns CLOCKWISE"),
     ("STEER 2", False, True, "turns CLOCKWISE", "turns COUNTER-CLOCKWISE"),
+    ("DRIVE FORWARD", True, True, "rolls FORWARD", "rolls BACK"),
+    ("DRIVE BACK", False, False, "rolls BACK", "rolls FORWARD"),
 )
+
+
+class SteeringWatch:
+    """Degrees the wheel has turned since start (counter-clockwise positive), and whether it has stuck."""
+
+    def __init__(self, encoder: MT6701) -> None:
+        self._encoder = encoder
+        self._last = encoder.read_raw()
+        self._missed = 0
+        self.turned = 0.0
+        self._history: list[tuple[float, float]] = []
+
+    def update(self, now: float) -> None:
+        try:
+            raw = self._encoder.read_raw()
+        except OSError:
+            self._missed += 1
+            return
+        self._missed = 0
+        half = ENCODER_COUNTS // 2
+        self.turned -= ((raw - self._last + half) % ENCODER_COUNTS - half) * 180.0 / ENCODER_COUNTS
+        self._last = raw
+        self._history.append((now, self.turned))
+
+    @property
+    def lost(self) -> bool:
+        return self._missed >= MAX_MISSED_READINGS
+
+    def stuck(self, now: float) -> bool:
+        recent = [turned for at, turned in self._history if now - at <= STALL_WINDOW_S]
+        return now > RAMP_S + STALL_WINDOW_S and (not recent or max(recent) - min(recent) < STALL_DEG)
 
 
 class Motor:
@@ -99,6 +145,7 @@ def run_module(wheel: str, fwd: float, rev: float, seconds: float) -> None:
     a_name, b_name = MODULES[wheel]
     mirrored = wheel in ("FR", "BR")
     motors: list[Motor] = []
+    encoder = MT6701(ENCODER_BUS[wheel])
     try:
         motors = [Motor(a_name), Motor(b_name)]
         a, b = motors
@@ -108,19 +155,34 @@ def run_module(wheel: str, fwd: float, rev: float, seconds: float) -> None:
             print(f"\n--- {name}: the {wheel} wheel should {mirror if mirrored else normal}", flush=True)
             print("    " + a.aim(a_fwd, fwd if a_fwd else rev))
             print("    " + b.aim(b_fwd, fwd if b_fwd else rev), flush=True)
+            steering = a_fwd != b_fwd
+            watch = SteeringWatch(encoder)
+            reason = "time up"
             t0 = time.monotonic()
             while (t := time.monotonic() - t0) < seconds:
+                watch.update(t)
+                if watch.lost:
+                    reason = "encoder stopped answering"
+                    break
+                if steering and abs(watch.turned) >= STEER_LIMIT_DEG:
+                    reason = "turned far enough"
+                    break
+                if steering and watch.stuck(t):
+                    reason = "STUCK: not turning"
+                    break
                 ramp = min(1.0, t / RAMP_S)
                 a.set(ramp)
                 b.set(ramp)
                 time.sleep(0.01)
             a.coast()
             b.coast()
-            print("    coast", flush=True)
+            print(f"    stopped after {t:.2f} s ({reason}); steering turned {watch.turned:+.0f} deg "
+                  "(+ is counter-clockwise)", flush=True)
             time.sleep(PAUSE_S)
     finally:
         for m in motors:
             m.close()
+        encoder.close()
 
 
 def main() -> None:
@@ -128,12 +190,14 @@ def main() -> None:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("wheel", nargs="?", default="BL", choices=sorted(MODULES),
                         help="which module to test (default BL: M1 + M8)")
-    parser.add_argument("--fwd", type=float, default=85.0, help="forward power, percent (default 85)")
-    parser.add_argument("--rev", type=float, default=60.0, help="reverse power, percent (default 60)")
-    parser.add_argument("--seconds", type=float, default=4.0, help="seconds per step (default 4)")
+    parser.add_argument("--fwd", type=float, default=75.0, help="forward power, percent (default 75)")
+    parser.add_argument("--rev", type=float, default=40.0, help="reverse power, percent (default 40)")
+    parser.add_argument("--seconds", type=float, default=1.5, help="longest seconds per step (default 1.5)")
     args = parser.parse_args()
 
-    print("Both motors of one wheel together: drive forward, drive back, then steer each way.")
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    signal.signal(signal.SIGHUP, signal.default_int_handler)
+    print("Both motors of one wheel together: steer each way, then drive forward and back.")
     print("Stopping the robot program so it lets go of the pins ...", flush=True)
     subprocess.run(["sudo", "systemctl", "stop", "swerve-robot"], check=False)
     try:
